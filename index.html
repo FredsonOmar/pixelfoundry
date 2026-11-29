@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PixelFoundry — turn any image into clean pixel art</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div class="app" id="app">
+  <div id="app-notice" class="app-notice" role="status" aria-live="polite" hidden></div>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+        <rect x="2" y="2" width="7" height="7" rx="1.5" fill="var(--accent)"/>
+        <rect x="11" y="2" width="7" height="7" rx="1.5" fill="var(--accent)" opacity=".55"/>
+        <rect x="2" y="11" width="7" height="7" rx="1.5" fill="var(--accent)" opacity=".55"/>
+        <rect x="11" y="11" width="7" height="7" rx="1.5" fill="var(--accent)" opacity=".25"/>
+      </svg>
+      <span>PixelFoundry</span>
+    </div>
+    <div class="tb-group">
+      <button class="btn" id="btn-open" title="Open image (Ctrl+O)" data-i18n-title="Open image (Ctrl+O)" data-i18n="Open…">Open…</button>
+      <button class="btn" id="btn-paste" title="Paste image (Ctrl+V)" data-i18n-title="Paste image (Ctrl+V)" data-i18n="Paste">Paste</button>
+      <button class="btn" id="btn-add" title="Add frames to the batch" data-i18n-title="Add frames to the batch" data-i18n="Add frames…">Add frames…</button>
+      <button class="btn" id="btn-save-project" title="Save project (Ctrl+S)" data-i18n-title="Save project (Ctrl+S)" data-i18n="Save…">Save…</button>
+    </div>
+    <div class="tb-group">
+      <button class="btn icon" id="btn-undo" title="Undo (Ctrl+Z)" data-i18n-title="Undo (Ctrl+Z)" aria-label="Undo (Ctrl+Z)" data-i18n-aria-label="Undo (Ctrl+Z)">↶</button>
+      <button class="btn icon" id="btn-redo" title="Redo (Ctrl+Shift+Z)" data-i18n-title="Redo (Ctrl+Shift+Z)" aria-label="Redo (Ctrl+Shift+Z)" data-i18n-aria-label="Redo (Ctrl+Shift+Z)">↷</button>
+    </div>
+    <div class="tb-group">
+      <select id="style-select" class="btn select" title="Pixel-art style" data-i18n-title="Pixel-art style">
+        <option value="" data-i18n="Style…">Style…</option>
+      </select>
+      <button class="btn" id="btn-presets" data-i18n="Presets">Presets</button>
+      <button class="btn" id="btn-cli" data-i18n="Command line…">Command line…</button>
+      <button class="btn" id="btn-variations" title="Generate a ZIP with style × colour × scale variations" data-i18n-title="Generate a ZIP with style × colour × scale variations" data-i18n="Variations…">Variations…</button>
+    </div>
+    <div class="spacer"></div>
+    <select id="lang-select" class="btn select" title="Language" data-i18n-title="Language" aria-label="Language" data-i18n-aria-label="Language"></select>
+    <button class="btn primary" id="btn-export" data-i18n="Export">Export</button>
+  </header>
+
+  <div class="main">
+    <aside class="sidebar" id="sidebar">
+      <section class="panel" id="panel-3d" hidden>
+        <h2 class="panel-title" data-i18n="3D model">3D model</h2>
+        <div class="row">
+          <button class="btn small" id="btn-model-open" data-i18n="Open model…">Open model…</button>
+          <button class="btn small" id="btn-model-sample" data-i18n="Try the fox">Try the fox</button>
+        </div>
+        <dl class="facts">
+          <dt data-i18n="Model">Model</dt><dd id="fact-model">—</dd>
+          <dt data-i18n="Meshes">Meshes</dt><dd id="fact-meshes">—</dd>
+          <dt data-i18n="Clip">Clip</dt><dd id="fact-clip">—</dd>
+        </dl>
+        <div class="hint" data-i18n="Drag to orbit, scroll to zoom, right-drag to pan. The render is transparent unless you pick a backdrop, so sprites come out already cut.">Drag to orbit, scroll to zoom, right-drag to pan. The render is transparent unless you pick a backdrop, so sprites come out already cut.</div>
+        <label class="field">
+          <span data-i18n="Camera">Camera</span>
+          <select id="view-preset">
+            <option value="three-quarter" data-i18n="Three-quarter">Three-quarter</option>
+            <option value="front" data-i18n="Front">Front</option>
+            <option value="side" data-i18n="Side">Side</option>
+            <option value="iso" data-i18n="Isometric">Isometric</option>
+            <option value="top" data-i18n="Top">Top</option>
+            <option value="low" data-i18n="Low angle">Low angle</option>
+          </select>
+        </label>
+        <label class="field">
+          <span data-i18n="Light">Light</span>
+          <select id="light-preset">
+            <option value="studio" data-i18n="Studio">Studio</option>
+            <option value="sunset" data-i18n="Sunset">Sunset</option>
+            <option value="neon" data-i18n="Neon">Neon</option>
+            <option value="soft" data-i18n="Soft">Soft</option>
+            <option value="flat" data-i18n="Flat">Flat</option>
+          </select>
+        </label>
+        <label class="field">
+          <span data-i18n="Backdrop">Backdrop</span>
+          <select id="backdrop-mode">
+            <option value="transparent" data-i18n="Transparent">Transparent</option>
+            <option value="color" data-i18n="Solid colour">Solid colour</option>
+          </select>
+        </label>
+        <label class="field">
+          <span data-i18n="Colour">Colour</span>
+          <input type="color" id="backdrop-color" value="#20242c" />
+        </label>
+        <label class="field">
+          <span data-i18n="Render size">Render size</span>
+          <select id="render-size">
+            <option value="256">256 px</option>
+            <option value="512" selected>512 px</option>
+            <option value="768">768 px</option>
+            <option value="1024">1024 px</option>
+          </select>
+        </label>
+        <label class="field checkbox">
+          <input type="checkbox" id="live3d" checked />
+          <span data-i18n="Live preview while orbiting">Live preview while orbiting</span>
+        </label>
+        <label class="field checkbox">
+          <input type="checkbox" id="shadow3d" />
+          <span data-i18n="Ground shadow">Ground shadow</span>
+        </label>
+        <label class="field">
+          <span data-i18n="Scene preset">Scene preset</span>
+          <select id="scene-preset"></select>
+        </label>
+        <div class="row">
+          <button class="btn small" id="btn-preset-save" data-i18n="Save preset">Save preset</button>
+          <button class="btn small" id="btn-preset-delete" disabled data-i18n="Delete">Delete</button>
+        </div>
+        <div class="row">
+          <button class="btn small" id="btn-turnaround" data-i18n="8 views → strip">8 views → strip</button>
+          <button class="btn small" id="btn-addview" data-i18n="Add this view">Add this view</button>
+        </div>
+        <div id="clip-row" hidden>
+          <label class="field">
+            <span data-i18n="Animation">Animation</span>
+            <select id="clip-select"></select>
+          </label>
+          <div class="row">
+            <label class="field" style="flex:1">
+              <span data-i18n="Frames">Frames</span>
+              <input type="number" id="clip-count" value="8" min="2" max="64" step="1" />
+            </label>
+            <button class="btn small" id="btn-clip-capture" data-i18n="Sample clip">Sample clip</button>
+          </div>
+        </div>
+        <button class="btn small wide" id="btn-recalibrate" data-i18n="Recalibrate palette">Recalibrate palette</button>
+      </section>
+
+      <section class="panel" id="panel-source">
+        <h2 class="panel-title" data-i18n="Source">Source</h2>
+        <dl class="facts">
+          <dt data-i18n="Name">Name</dt><dd id="fact-name">—</dd>
+          <dt data-i18n="Dimensions">Dimensions</dt><dd id="fact-dims">—</dd>
+          <dt data-i18n="Frames">Frames</dt><dd id="fact-frames">0</dd>
+        </dl>
+        <div class="row">
+          <button class="btn small" id="btn-open2" data-i18n="Open…">Open…</button>
+          <button class="btn small" id="btn-folder" data-i18n="Open folder…">Open folder…</button>
+          <button class="btn small" id="btn-paste2" data-i18n="Paste">Paste</button>
+        </div>
+        <button class="btn small wide" id="btn-open-project" title="Open a .pixelfoundry.json project" data-i18n-title="Open a .pixelfoundry.json project" data-i18n="Open project…">Open project…</button>
+        <button class="btn small wide" id="btn-video" title="Sample frames from a video" data-i18n-title="Sample frames from a video" data-i18n="Import video…">Import video…</button>
+        <button class="btn small wide" id="btn-sample" data-i18n="Try the sample image">Try the sample image</button>
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title" data-i18n="Background">Background</h2>
+        <label class="field">
+          <span data-i18n="Mode">Mode</span>
+          <select data-setting="bg.mode" data-transform="bgmode">
+            <option value="off" data-i18n="Keep background">Keep background</option>
+            <option value="quick" data-i18n="Quick key (border colour)">Quick key (border colour)</option>
+            <option value="color" data-i18n="Colour key">Colour key</option>
+          </select>
+        </label>
+        <div class="hint" id="bg-note" data-i18n="Colour-key cutout: works on plain or near-uniform backdrops. No AI matte model is bundled — for photos with busy backgrounds, pre-cut the subject in another tool.">Colour-key cutout: works on plain or near-uniform backdrops. No AI matte model is bundled — for photos with busy backgrounds, pre-cut the subject in another tool.</div>
+        <div data-show="bg.mode!=off">
+          <div data-show="bg.mode==color">
+            <label class="field">
+              <span data-i18n="Key colour">Key colour</span>
+              <input type="color" data-setting="bg.color" />
+            </label>
+          </div>
+          <label class="field">
+            <span data-i18n="Tolerance">Tolerance</span>
+            <input type="range" min="0.01" max="0.4" step="0.01" data-setting="bg.tolerance" />
+            <input type="number" min="0" max="0.4" step="0.01" data-mirror="bg.tolerance" />
+          </label>
+          <label class="field">
+            <span data-i18n="Edge">Edge</span>
+            <input type="range" min="-3" max="3" step="1" data-setting="bg.edge" />
+            <input type="number" min="-3" max="3" step="1" data-mirror="bg.edge" />
+          </label>
+          <label class="field">
+            <span data-i18n="Feather">Feather</span>
+            <input type="range" min="0" max="1" step="0.05" data-setting="bg.softness" />
+            <input type="number" min="0" max="1" step="0.05" data-mirror="bg.softness" />
+          </label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title"><span data-i18n="Filters">Filters</span> <small data-i18n="before the downscale">before the downscale</small></h2>
+        <div id="filter-rows"></div>
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title" data-i18n="Scale">Scale</h2>
+        <label class="field">
+          <span data-i18n="Size (px)">Size (px)</span>
+          <input type="range" min="16" max="384" step="1" data-setting="targetPx" />
+          <input type="number" min="4" max="1024" step="1" data-mirror="targetPx" />
+        </label>
+        <label class="field">
+          <span data-i18n="Method">Method</span>
+          <select data-setting="scaleMethod" id="scale-method"></select>
+        </label>
+        <label class="field">
+          <span data-i18n="Work scale ×">Work scale ×</span>
+          <input type="range" min="1" max="8" step="1" data-setting="workScale" />
+          <input type="number" min="1" max="8" step="1" data-mirror="workScale" />
+        </label>
+        <label class="field">
+          <span data-i18n="Keep thin lines">Keep thin lines</span>
+          <input type="range" min="0" max="1" step="0.05" data-setting="keepThinLines" />
+          <input type="number" min="0" max="1" step="0.05" data-mirror="keepThinLines" />
+        </label>
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title" data-i18n="Palette">Palette</h2>
+        <label class="field">
+          <span data-i18n="Mode">Mode</span>
+          <select id="palette-mode" data-setting="palette.mode">
+            <option value="auto" data-i18n="Automatic (from image)">Automatic (from image)</option>
+            <option value="preset" data-i18n="Preset">Preset</option>
+            <option value="custom" data-i18n="Custom">Custom</option>
+          </select>
+        </label>
+        <label class="field" data-show="palette.mode==auto">
+          <span data-i18n="Colours">Colours</span>
+          <input type="range" min="2" max="64" step="1" data-setting="palette.count" />
+          <input type="number" min="2" max="128" step="1" data-mirror="palette.count" />
+        </label>
+        <label class="field" data-show="palette.mode==preset">
+          <span data-i18n="Preset">Preset</span>
+          <select id="palette-preset"></select>
+        </label>
+        <div class="swatches" id="palette-swatches"></div>
+        <div class="row">
+          <button class="btn small" id="btn-pal-import" data-i18n="Import .hex / .gpl / .png…">Import .hex / .gpl / .png…</button>
+          <button class="btn small" id="btn-pal-add" data-i18n="Edit…">Edit…</button>
+        </div>
+        <label class="field checkbox" data-show="palette.mode==auto">
+          <input type="checkbox" data-setting="sharedPalette" />
+          <span data-i18n="One palette for every frame">One palette for every frame</span>
+        </label>
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title" data-i18n="Dither">Dither</h2>
+        <label class="field">
+          <span data-i18n="Method">Method</span>
+          <select id="dither-method"></select>
+        </label>
+        <label class="field">
+          <span data-i18n="Strength">Strength</span>
+          <input type="range" min="0" max="1" step="0.05" data-setting="dither.strength" />
+          <input type="number" min="0" max="1" step="0.05" data-mirror="dither.strength" />
+        </label>
+        <label class="field">
+          <span data-i18n="Space">Space</span>
+          <select data-setting="dither.space">
+            <option value="srgb" data-i18n="Perceptual (sRGB)">Perceptual (sRGB)</option>
+            <option value="linear" data-i18n="Linear light">Linear light</option>
+          </select>
+        </label>
+        <label class="field">
+          <span data-i18n="Hue keep">Hue keep</span>
+          <input type="range" min="0" max="1" step="0.05" data-setting="dither.material" />
+          <input type="number" min="0" max="1" step="0.05" data-mirror="dither.material" />
+        </label>
+        <label class="field checkbox">
+          <input type="checkbox" data-setting="dither.serpentine" />
+          <span data-i18n="Serpentine scan">Serpentine scan</span>
+        </label>
+      </section>
+
+      <section class="panel">
+        <h2 class="panel-title" data-i18n="Cleanup">Cleanup</h2>
+        <label class="field">
+          <span data-i18n="Remove strays">Remove strays</span>
+          <input type="range" min="0" max="3" step="1" data-setting="cleanup.removeStray" />
+          <input type="number" min="0" max="3" step="1" data-mirror="cleanup.removeStray" />
+        </label>
+        <label class="field checkbox">
+          <input type="checkbox" data-setting="cleanup.hardAlpha" />
+          <span data-i18n="Hard alpha (pixels or nothing)">Hard alpha (pixels or nothing)</span>
+        </label>
+        <label class="field checkbox">
+          <input type="checkbox" data-setting="cleanup.outline.enabled" />
+          <span data-i18n="Outline">Outline</span>
+        </label>
+        <label class="field" data-show="cleanup.outline.enabled">
+          <span data-i18n="Colour">Colour</span>
+          <input type="color" data-setting="cleanup.outline.color" />
+        </label>
+        <label class="field" data-show="cleanup.outline.enabled">
+          <span data-i18n="Position">Position</span>
+          <select data-setting="cleanup.outline.mode">
+            <option value="outside" data-i18n="Outside">Outside</option>
+            <option value="inside" data-i18n="Inside">Inside</option>
+          </select>
+        </label>
+        <label class="field checkbox">
+          <input type="checkbox" data-setting="cleanup.trim" />
+          <span data-i18n="Trim empty borders">Trim empty borders</span>
+        </label>
+      </section>
+    </aside>
+
+    <section class="stage">
+      <div class="stage-toolbar">
+        <div class="seg">
+          <button class="btn small" id="btn-mode-image" aria-pressed="true" data-i18n="Image">Image</button>
+          <button class="btn small" id="btn-mode-3d" aria-pressed="false" data-i18n="3D">3D</button>
+        </div>
+        <button class="btn small" id="btn-compare" aria-pressed="true"><span aria-hidden="true">◧</span> <span data-i18n="Compare">Compare</span></button>
+        <div class="spacer"></div>
+        <button class="btn icon" id="btn-zoom-out" title="Zoom out" data-i18n-title="Zoom out" aria-label="Zoom out" data-i18n-aria-label="Zoom out">−</button>
+        <span class="zoom" id="zoom-label">fit</span>
+        <button class="btn icon" id="btn-zoom-in" title="Zoom in" data-i18n-title="Zoom in" aria-label="Zoom in" data-i18n-aria-label="Zoom in">+</button>
+        <button class="btn small" id="btn-fit" data-i18n="Fit">Fit</button>
+        <button class="btn small" id="btn-100">100%</button>
+      </div>
+
+      <div class="viewport" id="viewport">
+        <canvas id="view"></canvas>
+        <div class="preview11" id="preview11">
+          <div class="preview11-head" data-i18n="Preview 1:1">Preview 1:1</div>
+          <canvas id="mini"></canvas>
+        </div>
+        <div class="empty" id="empty">
+          <p><strong data-i18n="Drop an image here">Drop an image here</strong></p>
+          <p data-i18n="PNG · JPG · WEBP · GIF · or paste from the clipboard">PNG · JPG · WEBP · GIF · or paste from the clipboard</p>
+          <button class="btn" id="btn-empty-open" data-i18n="Choose a file…">Choose a file…</button>
+        </div>
+      </div>
+
+      <div class="statusbar">
+        <span id="st-source">—</span>
+        <span class="arrow">›</span>
+        <span id="st-result" class="accent">—</span>
+        <span id="st-colors" class="muted">—</span>
+        <span id="st-method" class="muted">—</span>
+        <span id="st-time" class="muted">—</span>
+        <span class="spacer"></span>
+        <span id="st-zoom" class="muted">—</span>
+      </div>
+
+      <div class="filmstrip" id="filmstrip">
+        <div class="film-tools">
+          <button class="btn small" id="btn-add2">+ <span data-i18n="Add…">Add…</span></button>
+          <button class="btn small" id="btn-cut" data-i18n="Cut sprite sheet…">Cut sprite sheet…</button>
+          <span class="spacer"></span>
+          <button class="btn icon" id="btn-frame-left" title="Move frame left" data-i18n-title="Move frame left" aria-label="Move frame left" data-i18n-aria-label="Move frame left">←</button>
+          <button class="btn icon" id="btn-frame-right" title="Move frame right" data-i18n-title="Move frame right" aria-label="Move frame right" data-i18n-aria-label="Move frame right">→</button>
+          <button class="btn small" id="btn-frame-dup" title="Duplicate the selected frame" data-i18n-title="Duplicate the selected frame" data-i18n="Duplicate">Duplicate</button>
+          <button class="btn small" id="btn-frame-rename" title="Rename the selected frame" data-i18n-title="Rename the selected frame" data-i18n="Rename">Rename</button>
+          <button class="btn small" id="btn-frame-del" title="Delete the selected frame (Shift+Delete)" data-i18n-title="Delete the selected frame (Shift+Delete)" data-i18n="Delete">Delete</button>
+        </div>
+        <div class="frames" id="frames"></div>
+        <div class="playback" id="playback">
+          <button class="btn icon" id="btn-play" aria-label="Play animation" data-i18n-aria-label="Play animation">▶</button>
+          <span id="frame-counter" class="mono">0 / 0</span>
+          <input type="number" id="fps" value="12" min="1" max="60" class="mono small-input" />
+          <em>fps</em>
+          <label class="field checkbox tight"><input type="checkbox" id="loop" checked /><span data-i18n="Loop">Loop</span></label>
+          <label class="timing" title="Duration of the selected frame in milliseconds; empty uses the fps above" data-i18n-title="Duration of the selected frame in milliseconds; empty uses the fps above">
+            <input type="number" id="frame-ms" min="10" max="60000" step="10" class="mono small-input" placeholder="auto" />
+            <span>ms</span>
+          </label>
+          <button class="btn small" id="frame-ms-all" title="Apply this duration to every frame (empty restores the global fps)" data-i18n-title="Apply this duration to every frame (empty restores the global fps)" data-i18n="All">All</button>
+          <button class="btn small onion-btn" id="btn-onion" title="Onion skin (O)" data-i18n-title="Onion skin (O)" aria-pressed="false" data-i18n="Onion">Onion</button>
+          <span class="onion-opts" id="onion-opts" hidden>
+            <input type="number" id="onion-before" min="0" max="3" value="1" class="mono small-input" title="Frames before" data-i18n-title="Frames before" />
+            <input type="number" id="onion-after" min="0" max="3" value="1" class="mono small-input" title="Frames after" data-i18n-title="Frames after" />
+            <input type="range" id="onion-opacity" min="5" max="90" value="35" title="Onion opacity" data-i18n-title="Onion opacity" />
+          </span>
+        </div>
+
+      </div>
+    </section>
+  </div>
+</div>
+
+<input type="file" id="file-input" accept="image/*" hidden multiple />
+<input type="file" id="folder-input" webkitdirectory hidden multiple />
+<input type="file" id="pal-input" accept=".hex,.gpl,.txt,.png" hidden />
+<input type="file" id="model-input" accept=".glb,.gltf,.obj,.stl" hidden />
+<input type="file" id="project-input" accept=".json,application/json" hidden />
+<input type="file" id="video-input" accept="video/*" hidden />
+
+<div class="modal-backdrop" id="modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <header>
+      <h3 id="modal-title">Title</h3>
+      <button class="btn icon" id="modal-close" aria-label="Close" data-i18n-aria-label="Close">✕</button>
+    </header>
+    <div class="modal-body" id="modal-body"></div>
+    <footer id="modal-footer"></footer>
+  </div>
+</div>
+
+<datalist id="noop"></datalist>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/build/three.module.js",
+    "three/addons/": "./vendor/three/examples/jsm/"
+  }
+}
+</script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

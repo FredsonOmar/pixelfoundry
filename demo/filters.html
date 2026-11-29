@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Filtros mais rápidos, pixels idênticos</title>
+<style>
+  :root { color-scheme: dark light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.55 var(--font-sans, system-ui, sans-serif); color: var(--foreground); }
+  h2 { font-size: 15px; letter-spacing: .01em; margin: 26px 0 10px; font-weight: 650; }
+  h2:first-of-type { margin-top: 4px; }
+  p { margin: 0 0 10px; color: var(--muted-foreground); }
+  p strong { color: var(--foreground); font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--border); }
+  th { font-size: 11.5px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted-foreground); font-weight: 600; }
+  td:first-child { font-family: var(--font-mono, monospace); font-size: 13px; white-space: nowrap; }
+  td.num { text-align: right; padding-right: 14px; color: var(--muted-foreground); white-space: nowrap; }
+  td.num.after { color: var(--foreground); }
+  td.gain { text-align: right; font-weight: 650; color: var(--accent-foreground, var(--foreground)); white-space: nowrap; }
+  tr.flat td.gain { color: var(--muted-foreground); font-weight: 500; }
+  .bar { display: inline-block; height: 6px; border-radius: 3px; background: var(--chart-2, #6ea8fe); vertical-align: middle; margin-left: 8px; min-width: 2px; }
+  figure { margin: 6px 0 0; }
+  figure img { width: 100%; display: block; border-radius: var(--radius, 8px); border: 1px solid var(--border); }
+  figcaption { font-size: 12px; color: var(--muted-foreground); margin-top: 7px; }
+  .labels { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; font-size: 11.5px; letter-spacing: .02em; color: var(--muted-foreground); margin: 0 0 6px; }
+  .labels span:nth-child(2) { color: var(--foreground); }
+  .note { font-size: 13px; color: var(--muted-foreground); border-left: 2px solid var(--border); padding-left: 12px; margin: 12px 0 0; }
+  code { font-family: var(--font-mono, monospace); font-size: 12.5px; background: var(--code-background, var(--secondary)); padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+
+<h2>Mesmos bytes, menos tempo</h2>
+<p>Imagem de trabalho de <strong>1536 × 1152</strong> (1,77 Mpx), melhor de três execuções, antes e depois no mesmo processo.</p>
+
+<table>
+  <thead>
+    <tr><th>filtro</th><th class="num">antes</th><th class="num">depois</th><th class="gain">ganho</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>blur r1</td><td class="num">237 ms</td><td class="num after">158 ms</td><td class="gain">1,5×<span class="bar" style="width:31px"></span></td></tr>
+    <tr><td>blur r3</td><td class="num">565 ms</td><td class="num after">204 ms</td><td class="gain">2,8×<span class="bar" style="width:57px"></span></td></tr>
+    <tr><td>blur r6</td><td class="num">949 ms</td><td class="num after">201 ms</td><td class="gain">4,7×<span class="bar" style="width:96px"></span></td></tr>
+    <tr><td>bilateral r2</td><td class="num">1409 ms</td><td class="num after">453 ms</td><td class="gain">3,1×<span class="bar" style="width:63px"></span></td></tr>
+    <tr><td>bilateral r3</td><td class="num">2583 ms</td><td class="num after">927 ms</td><td class="gain">2,8×<span class="bar" style="width:57px"></span></td></tr>
+    <tr><td>sharpen</td><td class="num">332 ms</td><td class="num after">196 ms</td><td class="gain">1,7×<span class="bar" style="width:35px"></span></td></tr>
+    <tr><td>kuwahara r2</td><td class="num">514 ms</td><td class="num after">387 ms</td><td class="gain">1,3×<span class="bar" style="width:27px"></span></td></tr>
+    <tr><td>kuwahara r4</td><td class="num">1103 ms</td><td class="num after">1011 ms</td><td class="gain">1,1×<span class="bar" style="width:22px"></span></td></tr>
+    <tr class="flat"><td>median r1 / r2</td><td class="num">739 / 3187 ms</td><td class="num after">728 / 3198 ms</td><td class="gain">1,0× — corrigido</td></tr>
+  </tbody>
+</table>
+
+<p class="note">O blur virou janela deslizante: <code>O(1)</code> por pixel por eixo em vez de <code>O(raio)</code> — por isso o ganho cresce com o raio. O bilateral trocou <code>Math.exp</code> por duas tabelas. O Kuwahara só perdeu as quatro chamadas de <code>clamp()</code> por amostra no miolo da imagem.</p>
+
+<h2>O que foi tentado e descartado</h2>
+<p>Duas reescritas do Kuwahara que trocavam contas por mais memória — buffer circular com somas por linha e planos de luminância pré-calculados — mediram <strong>mais lentas</strong> que o original (1,3 s contra 1,1 s) e ficaram fora. Uma rede de ordenação de 9 entradas para o median também saiu: a versão gerada não resistiu ao teste de princípio 0‑1, e o ganho era nulo, porque o custo real é ler oito vizinhos, não compará‑los.</p>
+
+<h2>O bug que apareceu no caminho</h2>
+<div class="labels"><span>original</span><span>median antigo</span><span>median corrigido</span></div>
+<figure>
+  <img src="./median-border.png" alt="Canto superior esquerdo de uma foto, ampliado 14x: original, median com um bloco preto no canto, median corrigido">
+  <figcaption>Canto superior esquerdo ampliado 14×, com <code>median r2</code>. O median antigo cortava o <em>intervalo</em> da janela na borda mas continuava lendo a posição do meio de uma janela cheia — nas bordas essa posição nunca era escrita, então o valor saía do buffer vazio: preto. Aqui o canto lê <code>R=0</code> em vez de <code>52</code>; no retrato de teste foram 1490 pixels de borda errados, e a linha escura aparecia no topo e na esquerda de toda imagem convertida com median.</figcaption>
+</figure>
+
+<h2>Como isso continua verdade</h2>
+<p><code>tools/test-filters.mjs</code> guarda implementações ingênuas dos cinco filtros e exige <strong>igualdade byte a byte</strong>, inclusive nos caminhos rápidos do miolo, onde um erro passaria despercebido a olho nu. Entrou no <code>npm test</code>: os 22 estilos, a paridade CLI, os atlas e o modo pasta continuam verdes.</p>
+
+</body>
+</html>

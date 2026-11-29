@@ -1,0 +1,10 @@
+node_modules/
+test/out/
+
+# Blender
+addon/__pycache__/
+.pixelmill/
+
+.tmp/
+dist/
+out.png

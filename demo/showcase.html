@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>PixelFoundry — resultados</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--font-sans, system-ui, sans-serif); color: var(--foreground, #e6e8ea); }
+  .wrap { display: flex; flex-direction: column; gap: 22px; padding: 4px 0 8px; }
+  .shot { border: 1px solid var(--border, #2a2e33); border-radius: var(--radius, 10px); overflow: hidden; }
+  .shot img { display: block; width: 100%; height: auto; }
+  .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  figure { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+  figure img {
+    width: 100%; height: auto; display: block;
+    image-rendering: pixelated;
+    border-radius: 6px;
+    border: 1px solid var(--border, #2a2e33);
+    background: var(--card, #17191c);
+  }
+  .grid.three figure img { aspect-ratio: 4 / 3; object-fit: contain; }
+  .grid.wide figure img { aspect-ratio: 16 / 9; object-fit: contain; }
+  .grid.pair { grid-template-columns: 1.75fr 1fr; align-items: start; }
+  .grid.pair figure img { max-height: 300px; width: auto; max-width: 100%; object-fit: contain; }
+  figcaption { font-size: 11.5px; line-height: 1.35; color: var(--muted-foreground, #8b9198); }
+  figcaption b { display: block; color: var(--foreground, #e6e8ea); font-weight: 600; font-size: 12px; }
+  h2 { margin: 0 0 8px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-foreground, #8b9198); font-weight: 600; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  ul { margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.55; }
+  li::marker { color: var(--accent, #ff6a1f); }
+  li.no::marker { color: var(--muted-foreground, #8b9198); }
+  .muted { color: var(--muted-foreground, #8b9198); }
+  .mono { font-family: var(--font-mono, ui-monospace, monospace); font-size: 11.5px; }
+  @media (max-width: 620px) {
+    .grid, .grid.three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .cols { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="shot"><img src="app-3d.png" alt="PixelFoundry no modo 3D: modelo carregado, preview dividido entre o render e o pixel art" /></div>
+
+  <div>
+    <h2>Modelo 3D → sprite: o render vira o frame de entrada</h2>
+    <div class="grid three wide">
+      <figure>
+        <img src="fox-framed.png" alt="Modelo Fox.glb à esquerda e o pixel art gerado à direita" />
+        <figcaption><b>Fox.glb · 22 cores</b>órbita, luz “sunset”, fundo transparente, 128 px, K-centroid</figcaption>
+      </figure>
+      <figure>
+        <img src="fox8_sheet.png" alt="Sprite sheet com 8 vistas do modelo em torno do eixo, em pixel art" />
+        <figcaption><b>Turnaround · 8 vistas</b>paleta travada entre os quadros, sheet 4×2 em 4×</figcaption>
+      </figure>
+      <figure>
+        <img src="foxwalk_sheet.png" alt="Sprite sheet com 8 quadros da animação Walk do modelo, em pixel art" />
+        <figcaption><b>Clipe “Walk” · 8 quadros</b>poses amostradas do AnimationMixer, mesma paleta</figcaption>
+      </figure>
+    </div>
+  </div>
+
+  <div>
+    <h2>Foto → pixel art (paleta automática, 16 cores, Floyd–Steinberg)</h2>
+    <div class="grid">
+      <figure>
+        <img src="portrait-auto16.png" alt="Resultado com paleta automática de 16 cores" />
+        <figcaption><b>Auto 16 · FS</b>o caso “pintura/retrato vira sprite”</figcaption>
+      </figure>
+      <figure>
+        <img src="portrait-pico8.png" alt="Resultado com paleta PICO-8 e Bayer 4x4" />
+        <figcaption><b>PICO-8 · Bayer 4×4</b>11 cores usadas da paleta fixa</figcaption>
+      </figure>
+      <figure>
+        <img src="portrait-gb.png" alt="Resultado em 4 tons de Game Boy com Bayer 8x8" />
+        <figcaption><b>Game Boy · Bayer 8×8</b>4 tons, ordem de cinza do DMG</figcaption>
+      </figure>
+      <figure>
+        <img src="portrait-1bit.png" alt="Resultado 1-bit com blue noise" />
+        <figcaption><b>1-bit · blue noise</b>ruído azul gerado por void-and-cluster</figcaption>
+      </figure>
+    </div>
+  </div>
+
+  <div>
+    <h2>Sprite: recorte de fundo, paleta e contorno</h2>
+    <div class="grid three">
+      <figure>
+        <img src="sprite-clean.png" alt="Sprite 3D convertido em pixel art 72px com contorno" />
+        <figcaption><b>Preset “Clean Sprite”</b>fundo removido por chave de cor, contorno 1px, 14 cores</figcaption>
+      </figure>
+      <figure>
+        <img src="sample-iso.png" alt="Paisagem convertida em 160 pixels com median filter" />
+        <figcaption><b>Fundo pintado · median 1</b>160px, paleta automática de 24 cores, sem dither</figcaption>
+      </figure>
+      <figure>
+        <img src="auto24-atkinson.png" alt="Paisagem convertida com paleta automática de 24 cores e dithering Atkinson" />
+        <figcaption><b>Auto 24 · Atkinson</b>dither que some no céu em vez de virar ruído</figcaption>
+      </figure>
+    </div>
+  </div>
+
+  <div>
+    <h2>Estilos e variações: um render, muitos pixels</h2>
+    <div class="grid pair">
+      <figure>
+        <img src="blender-styles.png" alt="Doze estilos de pixel art do mesmo render de raposa" />
+        <figcaption><b>22 estilos</b>console, documento impresso, gravura, CRT, traço, adesivo, vitral — com bandas, hachura, retícula, scanlines e tinta, não só tamanho e paleta</figcaption>
+      </figure>
+      <figure>
+        <img src="blender-variations.png" alt="Oito variações do mesmo render: quatro tamanhos e dois dithers" />
+        <figcaption><b>Variações por sweep</b>4 tamanhos × 2 dithers de um só render; a folha mantém os tamanhos proporcionais e o JSON diz qual célula é qual</figcaption>
+      </figure>
+    </div>
+  </div>
+
+  <div class="cols">
+    <div>
+      <h2>O que o clone faz</h2>
+      <ul>
+        <li>Pipeline completo: recorte → filtros → downscale → paleta → dither → limpeza → contorno</li>
+        <li>5 métodos de downscale (K-centroid, nearest, box, contraste, Pixel Art Fixer com detecção de grade)</li>
+        <li>14 métodos de dither (Bayer 2/4/8, blue noise, ruído, FS, Atkinson, Jarvis, Stucki, Burkes, Sierra…)</li>
+        <li>25 paletas + import <span class="mono">.hex/.gpl/.png</span> + paleta automática por imagem ou compartilhada entre frames</li>
+        <li>Preview dividido ao vivo, zoom/pan, atalhos, undo/redo, presets salvos</li>
+        <li>Batch, GIF e sprite sheet, playback, export PNG 1×–8× / sheet / sequência / GIF animado</li>
+        <li>Sheet com padding de célula e atlas JSON (plain, Phaser 3, TexturePacker/Aseprite)</li>
+        <li>Modo 3D: GLB/GLTF/OBJ/STL, órbita, 6 câmeras, 5 luzes, sombra, turnaround de 8 vistas e amostragem de clipes</li>
+        <li>22 estilos de pixel art (bandas, hachura, retícula, scanlines, traço, tintas riso, sombra) + sweeps de variação por tamanho/paleta/dither/estilo</li>
+        <li>Add-on de Blender: turnaround ortográfico, clipes, todos os clipes numa chamada, atlas por clipe e um CLI headless que devolve uma linha de JSON</li>
+        <li>CLI em Node com o mesmo pipeline (<span class="mono">node cli.mjs in.png out.png --dither fs</span>)</li>
+      </ul>
+    </div>
+    <div>
+      <h2>O que ficou de fora</h2>
+      <ul>
+        <li class="no">Remoção de fundo por IA (os 7 modelos ONNX do original) — aqui é chave de cor com tolerance/edge/feather</li>
+        <li class="no">Entrada de vídeo, aceleração GPU, atlas com trim/rotação (a grade é fixa)</li>
+        <li class="no">Pacote Windows/Linux assinado — o clone é uma web app estática + CLI</li>
+        <li class="no">Editor de cena 3D: sem luzes posicionadas à mão, sem troca de material, um modelo por vez; <span class="mono">.gltf</span> com texturas externas precisa ser empacotado em <span class="mono">.glb</span></li>
+      </ul>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

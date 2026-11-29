@@ -1,0 +1,19 @@
+schema_version = "1.0.0"
+
+id = "pixelfoundry"
+name = "PixelFoundry 3D to sprite sheet"
+tagline = "Render models and clips into pixel-art sprite sheets"
+version = "1.0.0"
+type = "add-on"
+maintainer = "PixelFoundry"
+license = ["SPDX:MIT"]
+blender_version_min = "4.2.0"
+tags = ["3D View", "Import-Export", "Game Engine"]
+
+# The panel lives where the renders happen.
+[build]
+paths_exclude_pattern = ["__pycache__/*", "*.pyc", "blender_manifest.toml.bak"]
+
+[permissions]
+files = "Reads your model, writes renders and sheets, runs cli.mjs"
+network = "Unused: the add-on never makes a request"

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--font-sans); color: var(--foreground); background: transparent; }
+  figure { margin: 0 0 18px; }
+  figure img { width: 100%; height: auto; display: block; image-rendering: pixelated; }
+  figcaption { margin-top: 6px; font-size: 11.5px; color: var(--muted-foreground); }
+
+  .passes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 0 0 18px; }
+  @media (max-width: 620px) { .passes { grid-template-columns: repeat(2, 1fr); } }
+  .pass { border-top: 2px solid var(--accent); padding-top: 7px; }
+  .pass b { display: block; font-family: var(--font-mono); font-size: 11.5px; color: var(--foreground); margin-bottom: 3px; }
+  .pass span { font-size: 11.5px; line-height: 1.45; color: var(--muted-foreground); }
+
+  .styles { display: grid; grid-template-columns: 1fr 1fr; gap: 0 26px; margin: 0 0 18px; }
+  @media (max-width: 620px) { .styles { grid-template-columns: 1fr; } }
+  .s { display: grid; grid-template-columns: 84px 1fr; gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
+  .s code { font-family: var(--font-mono); font-size: 11px; color: var(--accent); }
+  .s span { color: var(--muted-foreground); line-height: 1.4; }
+
+  pre { margin: 0; padding: 11px 12px; border-radius: var(--radius); background: var(--code-background);
+        color: var(--code-foreground); font-family: var(--font-mono); font-size: 11px; line-height: 1.65; overflow-x: auto; }
+  pre .c { color: var(--muted-foreground); }
+  pre .k { color: var(--accent); }
+</style>
+</head>
+<body>
+  <figure>
+    <img src="./blender-styles.png" alt="vinte e dois estilos de pixel art do mesmo render">
+    <figcaption>o mesmo render do Blender, vinte e dois estilos. nenhum é só "tamanho + paleta": cada um muda o jeito de desenhar a luz.</figcaption>
+  </figure>
+
+  <div class="passes">
+    <div class="pass"><b>posterize</b><span>achata o sombreado em 2–6 faixas. os cortes são na luminância, então a cor não desanda.</span></div>
+    <div class="pass"><b>hatch</b><span>linhas diagonais cuja densidade segue a sombra: gravura, não pontilhado.</span></div>
+    <div class="pass"><b>tonemap</b><span>joga a luminância em 2–4 tintas fixas — riso, duotone, blueprint.</span></div>
+    <div class="pass"><b>halftone</b><span>retícula rotacionada: o ponto cresce na sombra. impressão, não dither ordenado.</span></div>
+    <div class="pass"><b>scanlines</b><span>escurece uma linha sim, outra não — monitor CRT.</span></div>
+    <div class="pass"><b>inklines</b><span>Sobel só nas bordas, sobre transparente: desenho a traço.</span></div>
+    <div class="pass"><b>shadow</b><span>silhueta deslocada atrás do sprite, pro look adesivo.</span></div>
+  </div>
+
+  <div class="styles">
+    <div class="s"><code>nes</code><span>48 px · 8 cores · 4 faixas chapadas · contorno preto</span></div>
+    <div class="s"><code>snes</code><span>64 px · 16 cores · 6 faixas · Bayer leve</span></div>
+    <div class="s"><code>pico</code><span>64 px · paleta PICO-8 · 4 faixas · sem dither</span></div>
+    <div class="s"><code>gbp</code><span>96 px · 4 verdes · dither ordenado</span></div>
+    <div class="s"><code>arcade</code><span>80 px · croma reforçado · Floyd–Steinberg pesado</span></div>
+    <div class="s"><code>ink</code><span>96 px · duas tintas · limiar duro de luminância</span></div>
+    <div class="s"><code>etch</code><span>128 px · tintas sépia · hachura na sombra</span></div>
+    <div class="s"><code>blueprint</code><span>128 px · azul de planta · sombra hachurada</span></div>
+    <div class="s"><code>riso</code><span>112 px · duas tintas · dither de serigrafia</span></div>
+    <div class="s"><code>cel</code><span>128 px · 3 faixas · borda nítida, sem contorno</span></div>
+    <div class="s"><code>sticker</code><span>96 px · faixas · contorno + sombra deslocada</span></div>
+    <div class="s"><code>amber</code><span>96 px · fósforo âmbar · dither + hachura</span></div>
+    <div class="s"><code>cga</code><span>80 px · 16 cores CGA · Bayer 4×4 pesado</span></div>
+    <div class="s"><code>gba</code><span>112 px · 32 cores · 5 faixas · contorno fino</span></div>
+    <div class="s"><code>dots</code><span>112 px · 8 cores · retícula de pontos rotacionada</span></div>
+    <div class="s"><code>newsprint</code><span>96 px · duas tintas · trama ordenada dura</span></div>
+    <div class="s"><code>pop</code><span>96 px · três tintas chapadas · cartaz</span></div>
+    <div class="s"><code>lineart</code><span>128 px · só traço de borda: desenho, não sprite sombreado</span></div>
+    <div class="s"><code>crt</code><span>96 px · fósforo verde com scanlines</span></div>
+    <div class="s"><code>noir</code><span>112 px · preto e branco em 4 faixas + hachura</span></div>
+    <div class="s"><code>glass</code><span>128 px · painéis saturados com chumbo interno</span></div>
+    <div class="s"><code>pastel</code><span>112 px · Sweetie-16 suave, faixas largas</span></div>
+  </div>
+
+  <pre><span class="c"># comparar estilos de uma vez: um render, vinte e dois pixels</span>
+node cli.mjs frame.png <span class="k">--sweep "style=nes,pico,ink,riso"</span> --json
+node cli.mjs <span class="k">--list-styles</span>
+
+<span class="c"># no painel do Blender é um dropdown Style; no app, o seletor na barra</span>
+node addon/pixelfoundry.mjs --model fox.glb --style etch --views 8 --json</pre>
+</body>
+</html>
