@@ -405,9 +405,15 @@ export class Scene3D {
     if (this.outputTarget) this.outputTarget.dispose();
     // three.js renders into a target in linear light and skips tone mapping, so
     // the scene goes into a half-float target and the output pass below does
-    // what rendering to the screen would: tone map, encode sRGB, add the backdrop
+    // what rendering to the screen would: tone map, encode sRGB, add the backdrop.
+    // Rendering to half-float needs an extension, as three.js itself checks
+    // (some phones and old GPUs lack it); 8 bits of linear light would band
+    // the shadows, so then the target stores sRGB instead.
+    const ext = this.renderer.extensions;
+    this.floatTarget = ext.has('EXT_color_buffer_half_float') || ext.has('EXT_color_buffer_float');
     this.renderTarget = new THREE.WebGLRenderTarget(w, h, {
-      type: THREE.HalfFloatType,
+      type: this.floatTarget ? THREE.HalfFloatType : THREE.UnsignedByteType,
+      colorSpace: this.floatTarget ? THREE.NoColorSpace : THREE.SRGBColorSpace,
       format: THREE.RGBAFormat,
       samples,
     });
