@@ -1,6 +1,7 @@
 // Dithering + palette quantisation. Pure functions on {w,h,data} RGBA buffers.
 
 import { SRGB_TO_LINEAR, hexToRgb, rgbToOklab, linearToByte } from './color.js';
+import { BLUE_NOISE_RANKS, BLUE_NOISE_SIZE } from './bluenoise64.js';
 
 /* ---------------------------------------------------------------- palettes */
 
@@ -133,9 +134,21 @@ export function blueNoiseMap(size = 64, seed = 1337, relaxPasses = 3) {
   return rank;
 }
 
+/** The shipped 64×64 table as thresholds: same values as `blueNoiseMap(64)`. */
+export function bundledBlueNoise() {
+  const bytes = atob(BLUE_NOISE_RANKS);
+  const n = BLUE_NOISE_SIZE * BLUE_NOISE_SIZE;
+  const map = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const rank = bytes.charCodeAt(i * 2) | (bytes.charCodeAt(i * 2 + 1) << 8);
+    map[i] = (rank + 0.5) / n;
+  }
+  return map;
+}
+
 let blueCache = null;
 function blueNoise() {
-  if (!blueCache) blueCache = { size: 64, map: blueNoiseMap(64) };
+  if (!blueCache) blueCache = { size: BLUE_NOISE_SIZE, map: bundledBlueNoise() };
   return blueCache;
 }
 
@@ -239,6 +252,18 @@ export function quantize(img, pal, opts = {}) {
     rgbToOklab(r, g, b, lab);
     return nearestIndex(lab, pal, wl, wc);
   };
+  // After a downscale most pixels repeat a handful of colours, so matches on
+  // byte input are memoised: same answer, without the scan over the palette.
+  const memo = new Map();
+  const matchByte = (r8, g8, b8) => {
+    const key = (r8 << 16) | (g8 << 8) | b8;
+    let p = memo.get(key);
+    if (p === undefined) {
+      p = match(SRGB_TO_LINEAR[r8], SRGB_TO_LINEAR[g8], SRGB_TO_LINEAR[b8]);
+      memo.set(key, p);
+    }
+    return p;
+  };
   const write = (o, p) => {
     out[o] = pal.rgb[p * 3];
     out[o + 1] = pal.rgb[p * 3 + 1];
@@ -250,7 +275,7 @@ export function quantize(img, pal, opts = {}) {
     for (let i = 0, n = w * h; i < n; i++) {
       const o = i * 4;
       if (data[o + 3] === 0) continue;
-      const p = match(SRGB_TO_LINEAR[data[o]], SRGB_TO_LINEAR[data[o + 1]], SRGB_TO_LINEAR[data[o + 2]]);
+      const p = matchByte(data[o], data[o + 1], data[o + 2]);
       write(o, p);
       out[o + 3] = data[o + 3];
     }
@@ -282,7 +307,7 @@ export function quantize(img, pal, opts = {}) {
           const cr = Math.max(0, Math.min(255, data[o] + m * amp[0]));
           const cg = Math.max(0, Math.min(255, data[o + 1] + m * amp[1]));
           const cb = Math.max(0, Math.min(255, data[o + 2] + m * amp[2]));
-          p = match(SRGB_TO_LINEAR[cr | 0], SRGB_TO_LINEAR[cg | 0], SRGB_TO_LINEAR[cb | 0]);
+          p = matchByte(cr | 0, cg | 0, cb | 0);
         }
         write(o, p);
         out[o + 3] = data[o + 3];
@@ -322,7 +347,7 @@ export function quantize(img, pal, opts = {}) {
         const vr = Math.max(0, Math.min(255, data[o] + clampErr(err[eo], 0)));
         const vg = Math.max(0, Math.min(255, data[o + 1] + clampErr(err[eo + 1], 1)));
         const vb = Math.max(0, Math.min(255, data[o + 2] + clampErr(err[eo + 2], 2)));
-        p = match(SRGB_TO_LINEAR[vr | 0], SRGB_TO_LINEAR[vg | 0], SRGB_TO_LINEAR[vb | 0]);
+        p = matchByte(vr | 0, vg | 0, vb | 0);
         cr = (vr - pal.rgb[p * 3]) * wgt;
         cg = (vg - pal.rgb[p * 3 + 1]) * wgt;
         cb = (vb - pal.rgb[p * 3 + 2]) * wgt;

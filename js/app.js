@@ -1348,12 +1348,12 @@ function laneWorker(lane) {
   return lane.worker;
 }
 
-/** Convert one frame on the given lane. Always returns a promise. */
-function convertOn(lane, frame, settings, shared) {
+/** Run one job on the lane's worker, or `fallback` on this thread without one. */
+function postJob(lane, message, fallback) {
   const worker = laneWorker(lane);
   if (!worker) {
     try {
-      return Promise.resolve(convertFrame(frame, settings, shared));
+      return Promise.resolve(fallback());
     } catch (error) {
       return Promise.reject(error);
     }
@@ -1361,17 +1361,28 @@ function convertOn(lane, frame, settings, shared) {
   const id = ++lane.seq;
   return new Promise((resolve, reject) => {
     lane.pending.set(id, { resolve, reject });
-    worker.postMessage({ id, frame: { w: frame.w, h: frame.h, data: frame.data }, settings, shared });
+    worker.postMessage({ id, ...message });
   });
 }
 
-/** Drop whatever the lane is computing: terminate and let the next call respawn. */
+/** Convert one frame on the given lane. Always returns a promise. */
+function convertOn(lane, frame, settings, shared) {
+  return postJob(lane, { frame: { w: frame.w, h: frame.h, data: frame.data }, settings, shared },
+    () => convertFrame(frame, settings, shared));
+}
+
+/**
+ * Drop whatever the lane is computing: terminate and let the next call respawn.
+ * An idle worker is kept, because a respawn reloads every module and rebuilds
+ * the caches. `undefined` (not `null`, which means "no Worker support, use the
+ * main thread") is what makes `laneWorker` spawn a fresh one.
+ */
 function cancelLane(lane) {
-  if (!lane.worker) return;
+  if (!lane.worker || !lane.pending.size) return;
   lane.pending.forEach((job) => job.reject(new Error('cancelled')));
   lane.pending.clear();
   lane.worker.terminate();
-  lane.worker = null;
+  lane.worker = undefined;
 }
 
 function convertAsync(frame, settings, shared) {
@@ -1394,12 +1405,31 @@ function scheduleProcess(immediate = false) {
   processTimer = setTimeout(processNow, 80);
 }
 
+/**
+ * The batch's shared palette, as a promise. On a long batch it takes seconds,
+ * so it runs on the live lane: the page stays responsive, and the next edit
+ * cancels it together with the conversion that was waiting for it.
+ */
 function sharedPaletteForFrames() {
   if (!(state.settings.palette.mode === 'auto' && state.settings.sharedPalette)) return null;
   if (state.frames.length < 2) return null;
-  const key = `${state.stamp}|${state.settings.targetPx}|${state.settings.palette.count}|${state.frames.length}`;
-  if (sharedPaletteCache.key !== key) {
-    sharedPaletteCache = { key, colors: paletteForFrames(state.frames, state.settings) };
+  // the background key shapes which colours get sampled, so it is part of the key
+  const bg = state.settings.bg;
+  const bgKey = bg.enabled ? `${bg.mode}:${bg.tolerance}:${bg.softness}:${bg.color}` : 'off';
+  const key = `${state.stamp}|${state.settings.targetPx}|${state.settings.palette.count}|${state.frames.length}|${bgKey}`;
+  // Callers cancel the live lane first, so a build still running from an earlier
+  // edit is dead by now even with the same key: only a finished one is reused.
+  if (sharedPaletteCache.key !== key || !sharedPaletteCache.done) {
+    const frames = state.frames;
+    const settings = state.settings;
+    const entry = { key, colors: null, done: false };
+    entry.colors = postJob(
+      liveLane,
+      { type: 'palette', frames: frames.map((f) => ({ w: f.w, h: f.h, data: f.data })), settings },
+      () => paletteForFrames(frames, settings),
+    );
+    entry.colors.then(() => { entry.done = true; }, () => {});
+    sharedPaletteCache = entry;
   }
   return sharedPaletteCache.colors;
 }
@@ -1423,15 +1453,18 @@ async function processNow() {
     return;
   }
   const settings = imageProcessingSettings();
-  const shared = state.mode === '3d' ? pinnedPalette() : sharedPaletteForFrames();
   const cur = state.frames[state.index];
   if (!cur) return;
   const t0 = performance.now();
   lastProcessAt = t0;
   state.busy = true;
   cancelLane(liveLane);             // this edit replaces whatever was running
+  let shared;
   let result;
   try {
+    // after the cancel: the palette build runs on the lane just cleared
+    shared = state.mode === '3d' ? pinnedPalette() : await sharedPaletteForFrames();
+    if (id !== processingId) return;
     result = await convertOn(liveLane, cur, settings, shared);
   } catch (err) {
     // a superseded job must not touch shared state: the newer job owns `busy`

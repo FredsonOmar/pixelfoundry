@@ -109,7 +109,8 @@ function erode(mask, w, h) {
 }
 
 function applyMask(out, w, h, mask, opts) {
-  // edge > 0 shrinks the subject, edge < 0 grows it (in pixels, fractional).
+  // edge > 0 shrinks the subject, edge < 0 grows it, in whole pixels (the
+  // fraction is dropped).
   const edge = opts.edge || 0;
   const steps = Math.floor(Math.abs(edge));
   let m = mask;
@@ -164,12 +165,16 @@ export function removeStrayPixels(img, passes = 1) {
       for (let x = 0; x < w; x++) {
         const o = (y * w + x) * 4;
         if (src[o + 3] === 0) continue;
+        // Neighbours outside the image are skipped, not clamped: clamping made
+        // a border pixel its own neighbour, so border strays never went away.
         let same = 0, n = 0;
         for (let dy = -1; dy <= 1; dy++) {
-          const ny = clamp(y + dy, 0, h - 1);
+          const ny = y + dy;
+          if (ny < 0 || ny >= h) continue;
           for (let dx = -1; dx <= 1; dx++) {
             if (!dx && !dy) continue;
-            const nx = clamp(x + dx, 0, w - 1);
+            const nx = x + dx;
+            if (nx < 0 || nx >= w) continue;
             const so = (ny * w + nx) * 4;
             n++;
             if (src[so + 3] !== 0 && src[so] === src[o] && src[so + 1] === src[o + 1] && src[so + 2] === src[o + 2]) same++;
@@ -189,11 +194,17 @@ export function removeStrayPixels(img, passes = 1) {
       const o = (y * w + x) * 4;
       if (src[o + 3] !== 0) continue;
       tally.clear();
-      let n = 0;
+      let n = 0, avail = 0;
+      // A hole is a gap with at most one see-through neighbour: 7 of 8 inside
+      // the image, 4 of 5 on an edge, 2 of 3 in a corner. That refills a border
+      // stray of an opaque picture without closing notches in a silhouette.
       for (let dy = -1; dy <= 1; dy++) {
-        const ny = clamp(y + dy, 0, h - 1);
+        const ny = y + dy;
+        if (ny < 0 || ny >= h) continue;
         for (let dx = -1; dx <= 1; dx++) {
-          const nx = clamp(x + dx, 0, w - 1);
+          const nx = x + dx;
+          if (nx < 0 || nx >= w || (!dx && !dy)) continue;
+          avail++;
           const so = (ny * w + nx) * 4;
           if (src[so + 3] === 0) continue;
           const key = (src[so] << 16) | (src[so + 1] << 8) | src[so + 2];
@@ -201,7 +212,7 @@ export function removeStrayPixels(img, passes = 1) {
           n++;
         }
       }
-      if (n < 7) continue;
+      if (!n || n < avail - 1) continue;
       let best = -1, bestCount = 0;
       for (const [key, count] of tally) {
         if (count > bestCount) { best = key; bestCount = count; }

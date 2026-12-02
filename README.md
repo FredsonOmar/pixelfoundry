@@ -18,6 +18,8 @@ npm start                 # http://localhost:4173  (no dependencies, no build st
 
 ES modules need a real HTTP origin, so opening `index.html` from the filesystem will not
 work — the tiny server in `scripts/serve.mjs` exists for that. Any static host works too.
+It only listens on this machine; `HOST=0.0.0.0 npm start` opens it to your network,
+and `PORT=…` changes the port.
 
 Try the **Try the sample image** button, drag files onto the preview, or paste from the
 clipboard. The **3D** button in the stage toolbar opens the model panel — **Try the fox**
@@ -43,7 +45,9 @@ source frame
 
 - **Downscale methods:** K-centroid (flat colour blocks), nearest neighbour, box average,
   contrast-preserving, and Pixel Art Fixer (detects the pixel grid of AI-generated
-  "pixel art" and snaps to it).
+  "pixel art", including its offset, on the original image and snaps to it; the
+  output is never stretched past the grid it found, and an image without a clear
+  grid falls back to K-centroid).
 - **Dithering:** Bayer 2/4/8, blue noise (generated with void-and-cluster, toroidal so it
   tiles seamlessly), white noise, Floyd–Steinberg, false Floyd–Steinberg, Atkinson,
   Jarvis–Judice–Ninke, Stucki, Burkes, Sierra, Sierra Lite. Strength, serpentine scan,
@@ -333,16 +337,17 @@ Flags cover the whole pipeline:
 
 | group | flags |
 | --- | --- |
-| pixels | `--size --scale --work-scale --palette --colors --palette-file --palette-colors --dither --strength --dither-space --hue-keep --keep-thin` |
-| filters | `--median --kuwahara --bilateral --blur --sharpen --edges` |
+| pixels | `--size --scale --work-scale --palette --colors --palette-file --palette-colors --dither --strength --dither-space --no-serpentine --hue-keep --keep-thin` |
+| filters | `--expand-outline --median --kuwahara --bilateral --blur --sharpen --edges` |
 | style passes | `--saturate --posterize --posterize-bias --hatch --hatch-period --hatch-contour --halftone --halftone-angle --halftone-bleach --inklines --scanlines --tonemap --drop-shadow --drop-shadow-strength --drop-shadow-color` |
-| cutout/cleanup | `--bg-key --bg-color --bg-tolerance --bg-edge --outline --outline-inside --no-outline --clean-strays --no-hard-alpha --trim` |
+| cutout/cleanup | `--bg-key --bg-color --bg-tolerance --bg-edge --bg-softness --outline --outline-inside --no-outline --clean-strays --no-hard-alpha --trim` |
 | output | `--out --out-dir --upscale --sheet --sheet-out --pad --atlas --atlas-out --atlas-tag --fps --json --quiet` |
 | folders | `--batch <dir> --ext png,jpg --flat` |
 | recipes | `--preset --style --settings --sweep --list-palettes --list-presets --list-styles` |
 
 Every one of them is emitted by the app's *Command line…* dialog, and the printed
-command reproduces the preview exactly (checked for all 22 styles).
+command reproduces the preview exactly (checked for all 22 styles, every toolbar
+preset and the cutout, alpha, serpentine and outline-growth settings).
 
 ### What the CLI can read
 
@@ -797,7 +802,9 @@ tools/jpeg.mjs              baseline JPEG decoder (Huffman, IDCT, chroma upsampl
 tools/bmp.mjs               uncompressed BMP decoder (1/4/8/16/24/32-bit)
 tools/image.mjs             sniffs the format and picks a decoder
 tools/test-pipeline.mjs     smoke test: renders fixtures through several presets into test/out
-tools/test-cli-parity.mjs   preview vs the printed command, pixel for pixel, per style
+tools/test-cli-parity.mjs   preview vs the printed command, pixel for pixel, per style and preset
+tools/test-scale.mjs        contrast downscale, pixel-grid detection (offset, no grid), border strays
+tools/test-serve.mjs        dev server: bad escapes, paths outside the project
 tools/test-filters.mjs      the fast filters against naive reference implementations
 tools/test-images.mjs       JPEG vs Chrome's decode, BMP round-trips, sniffing, mixed folders
 demo/filters.html           the filter speed table and the median border fix
@@ -824,6 +831,8 @@ npm test               # everything below except Blender
 npm run test:images    # only the JPEG/BMP readers
 npm run test:filters   # only the filters, against naive reference code
 npm run test:parity    # only the command-line round-trip
+npm run test:scale     # downscale methods and stray cleanup
+npm run test:serve     # the dev server's path handling
 npm run test:atlas     # grid + compact sheet geometry and atlas formats
 npm run test:batch     # only folder mode
 npm run test:frames    # frame ops, durations, GIF pixels, onion layers

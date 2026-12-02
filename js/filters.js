@@ -182,14 +182,8 @@ export function kuwahara(img, radius = 2) {
       let bestVar = Infinity, br = 0, bg = 0, bb = 0;
       const interior = interiorRow && x >= r && x + r < w;
       for (let q = 0; q < 4; q++) {
-        let x0, y0;
-        if (interior) {
-          x0 = q % 2 === 0 ? x - r : x;
-          y0 = q < 2 ? y - r : y;
-        } else {
-          x0 = q % 2 === 0 ? x - r : x;
-          y0 = q < 2 ? y - r : y;
-        }
+        const x0 = q % 2 === 0 ? x - r : x;
+        const y0 = q < 2 ? y - r : y;
         let sr = 0, sg = 0, sb = 0, sl = 0, sl2 = 0;
         for (let dy = 0; dy <= r; dy++) {
           if (interior) {

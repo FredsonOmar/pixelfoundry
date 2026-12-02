@@ -41,6 +41,9 @@ Options:
   --bg-color <hex>     colour for --bg-key color
   --bg-tolerance <n>   key tolerance (default 0.1)
   --bg-edge <n>        shrink (+) or grow (-) the cutout by n pixels
+  --bg-softness <0..1> feather of the cut edge (default 0.35)
+  --no-serpentine      scan every row left to right in error diffusion
+  --expand-outline <n> grow the opaque area by n pixels before the downscale
   --outline <hex>      draw a 1px outline in this colour
   --outline-inside     put the outline inside the silhouette
   --no-outline
@@ -176,6 +179,9 @@ function parseArgs(argv) {
       case '--bg-color': opts.overrides.bg = { ...(opts.overrides.bg || {}), color: '#' + next().replace(/^#/, '') }; break;
       case '--bg-tolerance': opts.overrides.bg = { ...(opts.overrides.bg || {}), tolerance: num(next()) }; break;
       case '--bg-edge': opts.overrides.bg = { ...(opts.overrides.bg || {}), edge: num(next()) }; break;
+      case '--bg-softness': opts.overrides.bg = { ...(opts.overrides.bg || {}), softness: num(next()) }; break;
+      case '--no-serpentine': opts.overrides.dither = { ...(opts.overrides.dither || {}), serpentine: false }; break;
+      case '--expand-outline': opts.overrides.filters = { ...(opts.overrides.filters || {}), outline: num(next()) }; break;
       case '--outline': opts.overrides.cleanup = { ...(opts.overrides.cleanup || {}), outline: { ...((opts.overrides.cleanup || {}).outline || {}), enabled: true, color: '#' + next().replace(/^#/, '') } }; break;
       case '--outline-color': opts.overrides.cleanup = { ...(opts.overrides.cleanup || {}), outline: { ...((opts.overrides.cleanup || {}).outline || {}), enabled: true, color: '#' + next().replace(/^#/, '') } }; break;
       case '--outline-inside': opts.overrides.cleanup = { ...(opts.overrides.cleanup || {}), outline: { ...((opts.overrides.cleanup || {}).outline || {}), enabled: true, mode: 'inside' } }; break;
