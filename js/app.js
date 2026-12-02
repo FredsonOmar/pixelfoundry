@@ -4132,6 +4132,20 @@ function setupButtons() {
   $('#btn-save-project').addEventListener('click', saveProject);
   $('#btn-open-project').addEventListener('click', () => $('#project-input').click());
   $('#btn-video').addEventListener('click', () => $('#video-input').click());
+  $('#btn-audio').addEventListener('click', () => $('#audio-input').click());
+  $('#audio-input').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    // loaded on first use, like the 3D scene: the image workflow never pays for it
+    const { openAudioTool } = await import('./audio-tool.js');
+    await openAudioTool(file, {
+      openModal, closeModal, button, download, tr, applyTranslations,
+      notice: (message, kind) => showAppNotice(message, { kind }),
+      setCleanup: (fn) => { modalCleanup = fn; },
+      storage: globalThis.localStorage,
+    });
+  });
   $('#video-input').addEventListener('change', (e) => {
     const file = e.target.files[0];
     e.target.value = '';

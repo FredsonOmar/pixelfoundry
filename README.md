@@ -106,6 +106,9 @@ source frame
 - **PS1 look:** a *15-bit colour* palette mode and the console's own 4×4 dither turn
   any image into PlayStation colour; *PS1 mode* in the 3D panel renders models the way
   the console drew them. See below.
+- **Audio:** pixelate a sound or a video's soundtrack (fewer bits, lower sample rate) or
+  put it through a weak AM radio (hiss, fading, dropouts, crackle), then download a WAV.
+  See below.
 - **Language:** the app UI, dialogs, tooltips, filter labels, zoom readout, import
   progress and app-generated notices/errors switch between English and Português (BR),
   and the choice is remembered. The CLI and its output stay in English.
@@ -304,6 +307,40 @@ keep the current batch; a late seek from an abandoned dialog cannot close a newe
 Codec
 support is the browser's (H.264/VP8/VP9 in Chromium, plus whatever the platform ships);
 audio is ignored.
+
+## Audio
+
+**Audio…** in the Source panel opens a sound, or the soundtrack of a video, in a dialog
+of its own. Two effects run on it, in this order:
+
+```
+source sound
+  └─ weak radio: AM band · fading · dropouts · hiss · crackle · overdriven detector
+     └─ bitcrusher: bits per sample · sample-and-hold rate
+        └─ dry / wet mix → WAV
+```
+
+- **Pixelated audio:** *Bits* (1–16) rounds every sample to 2^bits levels, the sound's
+  version of fewer colours; *Sample rate* holds each sample for longer, the version of
+  bigger pixels. There is no anti-alias filter, so the aliasing whine stays in.
+- **Weak radio:** *Radio signal* runs from 1 (clean) to 0 (almost lost). The *AM radio
+  band* keeps about 100 Hz–5 kHz and narrows toward a telephone as the signal falls.
+  Below 1, the level fades in slow swells about 1.5 s apart, short dropouts cut in, hiss
+  rises where the signal fades, crackle pops, and the detector starts to clip.
+- **Presets:** Clean, 8-bit console, Lo-fi crunch, AM radio, Weak signal, Almost lost.
+- **Play original / Play result** to compare, **Download WAV** to keep it (16-bit PCM,
+  at the source's sample rate). The noise is seeded, so the same file and settings
+  always give the same WAV. The settings are remembered between visits.
+
+The app decodes whatever the browser decodes (MP3, AAC, Ogg, WAV, and the sound of
+MP4/WebM videos in Chromium browsers) and takes up to 10 minutes. The CLI runs the same
+code on PCM WAV:
+
+```bash
+node cli.mjs --audio voice.wav voice-radio.wav --audio-preset weak
+node cli.mjs --audio loop.wav loop-8bit.wav --audio-bits 8 --audio-rate 11025 --no-audio-band
+node cli.mjs --list-audio-presets
+```
 
 ## Styles
 
@@ -765,6 +802,10 @@ along the top and left edge). It now clamps each sample, like every other filter
   format — a model is a *source* here, not a destination. GIF writing is 256 colours with
   1-bit transparency, as the format is. Folder mode reads a tree but does not watch it:
   no incremental build, no per-file config.
+- **Audio is a separate tool, not part of the video export**: the audio dialog processes
+  a sound or a video's soundtrack and writes a WAV, but no export puts the pixelated
+  frames and the processed sound into one video file. Exports stay images (PNG, sheets,
+  GIF). The CLI reads and writes PCM WAV only, and the app caps a sound at 10 minutes.
 - **Video import is app-only and browser-dependent**: it samples frames, not audio, and
   cannot cut on keyframes or preserve variable frame timing. It replaces the batch (with
   a confirmation), is capped at 600 frames / 1024 px long edge / 64 MP, and only decodes
@@ -844,6 +885,10 @@ tools/test-pipeline.mjs     smoke test: renders fixtures through several presets
 tools/test-cli-parity.mjs   preview vs the printed command, pixel for pixel, per style and preset
 tools/test-scale.mjs        contrast downscale, pixel-grid detection (offset, no grid), border strays
 tools/test-serve.mjs        dev server: bad escapes, paths outside the project
+tools/test-dither.mjs       shipped blue noise, memoised matching, 15-bit colour vs the PS1 rule
+tools/test-audio.mjs        WAV read/write, bit depth and rate, radio band/noise/fading, CLI --audio
+js/audio.js                 audio bitcrusher, weak-radio effect, WAV codec (no DOM)
+js/audio-tool.js            the app's audio dialog: decode, play, download
 tools/test-filters.mjs      the fast filters against naive reference implementations
 tools/test-images.mjs       JPEG vs Chrome's decode, BMP round-trips, sniffing, mixed folders
 demo/filters.html           the filter speed table and the median border fix
@@ -871,6 +916,8 @@ npm run test:images    # only the JPEG/BMP readers
 npm run test:filters   # only the filters, against naive reference code
 npm run test:parity    # only the command-line round-trip
 npm run test:scale     # downscale methods and stray cleanup
+npm run test:dither    # blue-noise table, 15-bit colour and the PS1 dither
+npm run test:audio     # WAV codec, bitcrusher, radio effect and --audio
 npm run test:serve     # the dev server's path handling
 npm run test:atlas     # grid + compact sheet geometry and atlas formats
 npm run test:batch     # only folder mode

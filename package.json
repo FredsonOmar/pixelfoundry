@@ -9,9 +9,10 @@
   },
   "scripts": {
     "start": "node scripts/serve.mjs",
-    "test": "node tools/test-pipeline.mjs && node tools/test-scale.mjs && node tools/test-dither.mjs && node tools/test-filters.mjs && node tools/test-images.mjs && node tools/test-export-limits.mjs && node tools/test-playback.mjs && node tools/test-cli-parity.mjs && node tools/test-atlas.mjs && node tools/test-batch.mjs && node tools/test-watch.mjs && node tools/test-watch-sheet.mjs && node tools/test-watch-collision.mjs && node tools/test-frames.mjs && node tools/test-project.mjs && node tools/test-autosave.mjs && node tools/test-scene-presets.mjs && node tools/test-zip.mjs && node tools/test-variations.mjs && node tools/test-video.mjs && node tools/test-i18n.mjs && node tools/test-serve.mjs",
+    "test": "node tools/test-pipeline.mjs && node tools/test-scale.mjs && node tools/test-dither.mjs && node tools/test-audio.mjs && node tools/test-filters.mjs && node tools/test-images.mjs && node tools/test-export-limits.mjs && node tools/test-playback.mjs && node tools/test-cli-parity.mjs && node tools/test-atlas.mjs && node tools/test-batch.mjs && node tools/test-watch.mjs && node tools/test-watch-sheet.mjs && node tools/test-watch-collision.mjs && node tools/test-frames.mjs && node tools/test-project.mjs && node tools/test-autosave.mjs && node tools/test-scene-presets.mjs && node tools/test-zip.mjs && node tools/test-variations.mjs && node tools/test-video.mjs && node tools/test-i18n.mjs && node tools/test-serve.mjs",
     "test:scale": "node tools/test-scale.mjs",
     "test:dither": "node tools/test-dither.mjs",
+    "test:audio": "node tools/test-audio.mjs",
     "test:serve": "node tools/test-serve.mjs",
     "test:parity": "node tools/test-cli-parity.mjs",
     "test:atlas": "node tools/test-atlas.mjs",

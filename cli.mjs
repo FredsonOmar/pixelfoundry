@@ -16,6 +16,9 @@ import { upscaleNearest } from './js/scale.js';
 import { PALETTES, parsePaletteText } from './js/palettes.js';
 import { watchDirectory, watchFileSignature } from './tools/watch.mjs';
 import { writeFileAtomicSync } from './tools/atomic-file.mjs';
+import {
+  AUDIO_PRESETS, audioPresetById, decodeWav, encodeWav, normalizeAudioSettings, processAudio,
+} from './js/audio.js';
 
 const USAGE = `PixelFoundry CLI
 
@@ -114,6 +117,16 @@ Options:
   --list-presets       print preset ids
   --list-styles        print style ids
   --help               this text
+
+Audio (pixelated / weak-radio sound, PCM WAV in and out):
+  node cli.mjs --audio <in.wav> <out.wav> [options]
+  --audio-preset <id>  clean | 8bit | lofi | am | weak | lost (see --list-audio-presets)
+  --audio-bits <n>     bits per sample, 1-16 (16 = untouched)
+  --audio-rate <hz>    sample-and-hold rate, e.g. 8000 (0 = source rate)
+  --audio-signal <f>   radio signal, 1 = clean … 0 = almost lost
+  --no-audio-band      skip the AM/telephone band filter
+  --audio-mix <f>      dry/wet, 0-1 (default 1)
+  --audio-seed <n>     noise seed; the same seed gives the same file
 
 Exit codes: 0 ok · 2 bad arguments · 3 unknown palette · 4 i/o error
 `;
@@ -258,6 +271,15 @@ function parseArgs(argv) {
       }
       case '--json': opts.json = true; break;
       case '--quiet': opts.quiet = true; break;
+      case '--audio': opts.audio = true; break;
+      case '--audio-preset': opts.audioPreset = next(); break;
+      case '--audio-bits': opts.audioSettings = { ...(opts.audioSettings || {}), bits: num(next()) }; break;
+      case '--audio-rate': opts.audioSettings = { ...(opts.audioSettings || {}), rate: num(next()) }; break;
+      case '--audio-signal': opts.audioSettings = { ...(opts.audioSettings || {}), signal: num(next()) }; break;
+      case '--audio-seed': opts.audioSettings = { ...(opts.audioSettings || {}), seed: num(next()) }; break;
+      case '--audio-mix': opts.audioSettings = { ...(opts.audioSettings || {}), mix: num(next()) }; break;
+      case '--no-audio-band': opts.audioSettings = { ...(opts.audioSettings || {}), band: false }; break;
+      case '--list-audio-presets': opts.listAudioPresets = true; break;
       default:
         if (a.startsWith('--')) { console.error(`unknown option ${a}`); process.exit(2); }
         opts.inputs.push(a);
@@ -354,6 +376,40 @@ function fail(message, code, opts) {
   if (opts && opts.json) console.log(JSON.stringify({ ok: false, error: message, code }));
   else console.error(message);
   process.exit(code);
+}
+
+/** --audio in.wav out.wav: the same audio chain as the app's audio tool. */
+function runAudio(opts) {
+  const [input, output] = opts.inputs;
+  if (!input || !output) fail('usage: node cli.mjs --audio <in.wav> <out.wav> [--audio-preset id] [--audio-bits n] …', 2, opts);
+  let preset = {};
+  if (opts.audioPreset) {
+    const found = audioPresetById(opts.audioPreset);
+    if (!found) fail(`unknown audio preset "${opts.audioPreset}"; try: ${AUDIO_PRESETS.map((p) => p.id).join(', ')}`, 2, opts);
+    preset = found.settings;
+  }
+  const settings = normalizeAudioSettings({ ...preset, ...(opts.audioSettings || {}) });
+  let source;
+  try {
+    source = decodeWav(fs.readFileSync(input));
+  } catch (error) {
+    // the CLI reads WAV only; MP3, AAC or video soundtracks need the app
+    fail(`${input}: ${error.message}${error.code === 'PIXELMILL_AUDIO_FORMAT' || error.code === 'PIXELMILL_AUDIO_CODEC' ? ' (the CLI reads PCM WAV; open other formats in the app)' : ''}`, 4, opts);
+  }
+  const t0 = Date.now();
+  const channels = processAudio(source.channels, source.sampleRate, settings);
+  try {
+    writeFileAtomicSync(output, encodeWav(channels, source.sampleRate));
+  } catch (error) {
+    fail(`could not write ${output}: ${error.message}`, 4, opts);
+  }
+  const seconds = (channels[0]?.length || 0) / source.sampleRate;
+  const report = {
+    ok: true, input, output, sampleRate: source.sampleRate, channels: channels.length,
+    seconds: Math.round(seconds * 1000) / 1000, ms: Date.now() - t0, settings,
+  };
+  if (opts.json) console.log(JSON.stringify(report));
+  else if (!opts.quiet) console.log(`${input} -> ${output}  ${report.seconds}s ${report.channels}ch ${report.sampleRate} Hz  ${report.ms} ms`);
 }
 
 // Tile converted frames into one sheet: either the uniform grid (every sprite
@@ -500,6 +556,11 @@ function main() {
     for (const style of STYLES) console.log(`${style.id.padEnd(12)} ${style.name.padEnd(18)} ${style.note}`);
     return;
   }
+  if (opts.listAudioPresets) {
+    for (const preset of AUDIO_PRESETS) console.log(`${preset.id.padEnd(8)} ${preset.name}`);
+    return;
+  }
+  if (opts.audio) { runAudio(opts); return; }
   if (opts.batch) {
     const dir = path.resolve(opts.batch);
     if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
