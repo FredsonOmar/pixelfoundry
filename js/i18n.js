@@ -148,6 +148,10 @@ const MESSAGES = {
   'original rate': { en: 'original rate', pt: 'taxa original' },
   '{bits} bits · {rate} · signal {signal}%': { en: '{bits} bits · {rate} · signal {signal}%', pt: '{bits} bits · {rate} · sinal {signal}%' },
   '{name} saved.': { en: '{name} saved.', pt: '{name} salvo.' },
+  'These frames use {n} colours; a GIF holds 256, so the export picks the 256 that fit best. Use PNG to keep every colour.': {
+    en: 'These frames use {n} colours; a GIF holds 256, so the export picks the 256 that fit best. Use PNG to keep every colour.',
+    pt: 'Estes frames usam {n} cores; um GIF comporta 256, então a exportação escolhe as 256 que melhor representam. Use PNG para manter todas as cores.',
+  },
   'Could not process the audio: {message}': { en: 'Could not process the audio: {message}', pt: 'Não foi possível processar o áudio: {message}' },
   'This browser cannot decode audio.': { en: 'This browser cannot decode audio.', pt: 'Este navegador não consegue decodificar áudio.' },
   'Could not decode {name}: the browser does not support this audio format.': {

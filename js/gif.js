@@ -5,10 +5,13 @@
 // maps every frame onto it (alpha 0 becomes the transparent index) and writes
 // LZW data. No dependencies, no canvas round-trip.
 
+import { compilePalette, nearestIndex, paletteFromSamples } from './dither.js';
+import { SRGB_TO_LINEAR, rgbToOklab } from './color.js';
+
 const MAX_COLORS = 256;
 
-/** Build one palette from quantised frames: exact colours, most used first. */
-function buildPalette(frames) {
+/** Distinct opaque colours across the frames, with how often each appears. */
+function colourCounts(frames) {
   const counts = new Map();
   for (const frame of frames) {
     const d = frame.data;
@@ -18,39 +21,69 @@ function buildPalette(frames) {
       counts.set(key, (counts.get(key) || 0) + 1);
     }
   }
-  // one slot is spent on transparency when anything is see-through
-  let transparent = false;
-  for (const frame of frames) {
-    const d = frame.data;
-    for (let i = 3; i < d.length; i += 4) {
-      if (d[i] < 128) { transparent = true; break; }
-    }
-    if (transparent) break;
-  }
-  const budget = transparent ? MAX_COLORS - 1 : MAX_COLORS;
-  const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, budget).map((e) => e[0]);
-  return { colors: sorted, transparent };
+  return counts;
 }
 
-/** Nearest palette index by weighted RGB distance — only used past 256 colours. */
-function nearest(colors, r, g, b) {
-  let best = 0;
-  let bestD = Infinity;
-  for (let i = 0; i < colors.length; i++) {
-    const c = colors[i];
-    const dr = ((c >> 16) & 255) - r;
-    const dg = ((c >> 8) & 255) - g;
-    const db = (c & 255) - b;
-    const d = dr * dr * 0.3 + dg * dg * 0.59 + db * db * 0.11;
-    if (d < bestD) { bestD = d; best = i; }
+/**
+ * How the frames fit a GIF: `colours` distinct opaque colours, and `reduced`
+ * when they are more than one GIF palette holds (15-bit PS1 frames often are),
+ * so the export can say so.
+ */
+export function gifColourInfo(frames) {
+  const colours = colourCounts(frames).size;
+  return { colours, reduced: colours > MAX_COLORS - (hasTransparency(frames) ? 1 : 0) };
+}
+
+function hasTransparency(frames) {
+  for (const frame of frames) {
+    const d = frame.data;
+    for (let i = 3; i < d.length; i += 4) if (d[i] < 128) return true;
   }
-  return best;
+  return false;
+}
+
+/**
+ * Build one palette for the whole animation. Frames are already quantised, so
+ * usually every colour fits and is kept exactly, most used first. Past 255/256
+ * colours, keeping the most frequent ones drops rare but distinct colours (a
+ * small bright highlight, a shadow hue), so the palette is clustered from the
+ * pixels instead, in Oklab, as the automatic palette is.
+ */
+function buildPalette(frames) {
+  const counts = colourCounts(frames);
+  // one slot is spent on transparency when anything is see-through
+  const transparent = hasTransparency(frames);
+  const budget = transparent ? MAX_COLORS - 1 : MAX_COLORS;
+  if (counts.size <= budget) {
+    return { colors: [...counts.entries()].sort((a, b) => b[1] - a[1]).map((e) => e[0]), transparent, exact: true };
+  }
+  // sample the distinct colours weighted by use, capped so a long animation stays fast
+  const samples = [];
+  const total = [...counts.values()].reduce((a, b) => a + b, 0);
+  const keep = Math.min(1, 60000 / total);
+  for (const [key, count] of counts) {
+    const n = Math.max(1, Math.round(count * keep));
+    const s = [SRGB_TO_LINEAR[(key >> 16) & 255], SRGB_TO_LINEAR[(key >> 8) & 255], SRGB_TO_LINEAR[key & 255]];
+    for (let i = 0; i < n; i++) samples.push(s);
+  }
+  const colors = paletteFromSamples(samples, budget, { iterations: 6 }).map((hex) => parseInt(hex, 16));
+  return { colors, transparent, exact: false };
 }
 
 function indexFrame(frame, palette, transparentIndex) {
   const { colors } = palette;
   const lookup = new Map();
   colors.forEach((c, i) => lookup.set(c, i));
+  // nearest in Oklab, memoised: only colours the palette does not hold exactly
+  let compiled = null;
+  const lab = [0, 0, 0];
+  const nearest = (key) => {
+    if (!compiled) compiled = compilePalette(colors.map((c) => c.toString(16).padStart(6, '0')));
+    rgbToOklab(SRGB_TO_LINEAR[(key >> 16) & 255], SRGB_TO_LINEAR[(key >> 8) & 255], SRGB_TO_LINEAR[key & 255], lab);
+    const index = nearestIndex(lab, compiled, 1, 1);
+    lookup.set(key, index);
+    return index;
+  };
   const d = frame.data;
   const n = frame.w * frame.h;
   const out = new Uint8Array(n);
@@ -59,7 +92,7 @@ function indexFrame(frame, palette, transparentIndex) {
     if (d[o + 3] < 128) { out[i] = transparentIndex; continue; }
     const key = (d[o] << 16) | (d[o + 1] << 8) | d[o + 2];
     const hit = lookup.get(key);
-    out[i] = hit === undefined ? nearest(colors, d[o], d[o + 1], d[o + 2]) : hit;
+    out[i] = hit === undefined ? nearest(key) : hit;
   }
   return out;
 }

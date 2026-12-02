@@ -8,7 +8,7 @@ import {
 } from './pipeline.js';
 import { rgbToHex } from './color.js';
 import { STYLES } from './styles.js';
-import { encodeGif } from './gif.js';
+import { encodeGif, gifColourInfo } from './gif.js';
 import {
   ATLAS_FORMATS, buildAtlas, packFrames, sheetLayout, suggestSheetColumns,
 } from './atlas.js';
@@ -3348,7 +3348,16 @@ function openExport() {
         }));
       if (atlas !== 'none') parts.push(tr('Atlas: {format}.', { format: atlas }));
     }
-    if (format === 'gif') parts.push(tr('GIF at {fps} fps ({ms} ms/frame).', { fps: state.fps, ms: Math.round(1000 / state.fps) }));
+    if (format === 'gif') {
+      parts.push(tr('GIF at {fps} fps ({ms} ms/frame).', { fps: state.fps, ms: Math.round(1000 / state.fps) }));
+      // the converted frames on hand tell whether one GIF palette holds them;
+      // 15-bit colour (the PS1 style) usually does not
+      const ready = state.frames.map((_, i) => state.results.get(i)).filter(Boolean);
+      const info = ready.length ? gifColourInfo(ready) : null;
+      if (info && info.reduced) {
+        parts.push(tr('These frames use {n} colours; a GIF holds 256, so the export picks the 256 that fit best. Use PNG to keep every colour.', { n: info.colours }));
+      }
+    }
     note.textContent = parts.join(' ');
   };
   body.querySelector('#exp-scale').addEventListener('change', updateNote);

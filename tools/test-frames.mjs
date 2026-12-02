@@ -3,7 +3,7 @@ import {
   cleanFrameTitle, duplicateFrame, frameDelayMs, gifDelays, moveFrame,
   normalizeDuration, onionLayers, remapResults, removeFrame,
 } from '../js/frames.js';
-import { encodeGif } from '../js/gif.js';
+import { encodeGif, gifColourInfo } from '../js/gif.js';
 
 const frame = (name, duration = null) => ({ name, duration, data: new Uint8ClampedArray(4), canvas: null });
 const a = frame('a');
@@ -237,4 +237,27 @@ for (let i = 0; i < roundSource.length; i += 4) {
   }
 }
 
-console.log('frames: durations, reorder, duplicate, delete, rename, result remap, onion ranges, per-frame GIF delays, one-shot loops, mixed frame sizes and GIF palette/LZW round-trip verified');
+// ---- more colours than a GIF holds: a smooth 8192-colour field (each colour
+// on two pixels) and one magenta pixel, the rarest colour, like a highlight.
+// Keeping the 256 most frequent colours drops the highlight and covers only
+// the top rows of the field; clustering keeps both close.
+const manyW = 128, manyH = 128;
+const many = new Uint8ClampedArray(manyW * manyH * 4);
+for (let y = 0; y < manyH; y++) for (let x = 0; x < manyW; x++) {
+  many.set([(x >> 1) * 4, y * 2, 100, 255], (y * manyW + x) * 4);
+}
+many.set([255, 0, 255, 255], (61 * manyW + 61) * 4);
+assert.equal(gifColourInfo([{ w: manyW, h: manyH, data: many }]).reduced, true);
+assert.equal(gifColourInfo([{ w: roundW, h: roundH, data: roundSource }]).reduced, false);
+const manyDecoded = gifFirstFrame(new Uint8Array(await encodeGif([{ w: manyW, h: manyH, data: many }]).arrayBuffer()));
+let manySum = 0;
+for (let i = 0; i < many.length; i += 4) {
+  manySum += Math.max(Math.abs(many[i] - manyDecoded.data[i]), Math.abs(many[i + 1] - manyDecoded.data[i + 1]), Math.abs(many[i + 2] - manyDecoded.data[i + 2]));
+}
+const spot = Array.from(manyDecoded.data.slice((61 * manyW + 61) * 4, (61 * manyW + 61) * 4 + 3));
+assert.ok(spot[0] > 200 && spot[1] < 60 && spot[2] > 200, `the magenta pixel became ${spot}`);
+// 256 colours tile the 2D gradient in steps of ~16 levels: ~8 is the floor
+const manyMean = manySum / (manyW * manyH);
+assert.ok(manyMean < 12, `mean max-channel error ${manyMean.toFixed(2)} over 8192 colours`);
+
+console.log('frames: durations, reorder, duplicate, delete, rename, result remap, onion ranges, per-frame GIF delays, one-shot loops, mixed frame sizes and GIF palette/LZW round-trip verified, GIF colour reduction keeps rare colours');
