@@ -49,6 +49,7 @@ PALETTE_ITEMS = [
     ("ega", "EGA", ""),
     ("gray16", "16 greys", ""),
     ("gray2", "1-bit", ""),
+    ("rgb15", "15-bit colour (PS1)", "No palette: every channel drops to 5 bits"),
 ]
 
 DITHER_ITEMS = [
@@ -58,6 +59,7 @@ DITHER_ITEMS = [
     ("bayer8", "Bayer 8x8", ""),
     ("bluenoise", "Blue noise", ""),
     ("noise", "White noise", ""),
+    ("psx", "PlayStation 4x4", "The PS1 GPU's own dither table"),
     ("fs", "Floyd-Steinberg", ""),
     ("atkinson", "Atkinson", ""),
     ("jarvis", "Jarvis-Judice-Ninke", ""),
@@ -822,6 +824,7 @@ class PMSettings(bpy.types.PropertyGroup):
             ("noir", "Noir", "112 px, black and white bands with hatching"),
             ("glass", "Stained Glass", "128 px, saturated panels with an inner lead line"),
             ("pastel", "Pastel", "112 px, soft Sweetie-16 bands"),
+            ("ps1", "PlayStation", "320 px, 15-bit colour with the console's own 4x4 dither"),
         ],
         default="none",
     )

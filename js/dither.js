@@ -191,6 +191,7 @@ export const DITHER_METHODS = [
   { id: 'bayer8', name: 'Bayer 8×8', group: 'ordered' },
   { id: 'bluenoise', name: 'Blue noise', group: 'ordered' },
   { id: 'noise', name: 'White noise', group: 'ordered' },
+  { id: 'psx', name: 'PlayStation 4×4', group: 'ordered' },
   { id: 'fs', name: 'Floyd–Steinberg', group: 'diffusion' },
   { id: 'fs_lite', name: 'False Floyd–Steinberg', group: 'diffusion' },
   { id: 'atkinson', name: 'Atkinson', group: 'diffusion' },
@@ -209,9 +210,115 @@ function orderedMap(method) {
   else if (method === 'bayer4') entry = { size: 4, map: bayerMatrix(4) };
   else if (method === 'bayer8') entry = { size: 8, map: bayerMatrix(8) };
   else if (method === 'bluenoise') entry = blueNoise();
+  // the console's offsets -4..+3 as thresholds, for palettes other than 15-bit
+  else if (method === 'psx') entry = { size: 4, map: Float32Array.from(PSX_DITHER, (v) => (v + 4.5) / 8) };
   else entry = null;
   orderedMaps.set(method, entry);
   return entry;
+}
+
+/* ------------------------------------------------------ direct colour */
+
+/**
+ * The PlayStation GPU's dither table: an offset per position in each 4×4
+ * block, added to the 8-bit R, G and B before they drop to 5 bits
+ * (psx-spx, "GPU Dither"). Rows 2 and 3 are rows 0 and 1 shifted by two.
+ */
+export const PSX_DITHER = [
+  -4, 0, -3, 1,
+  2, -2, 3, -1,
+  -3, 1, -4, 0,
+  3, -1, 2, -2,
+];
+
+/**
+ * Direct colour at `bits` per channel instead of a palette: 5 bits is the
+ * PS1's 15-bit framebuffer (32 levels, 32 768 colours). Levels expand back to
+ * 8 bits by bit replication, as a 15-bit framebuffer is shown.
+ *
+ * - 'psx' is the console itself: add the table offset, clamp, drop the low bits.
+ * - 'none' rounds to the nearest level.
+ * - ordered maps add one level of threshold; error diffusion carries the
+ *   rounding error in level units with the method's kernel.
+ */
+export function quantizeBits(img, bits = 5, opts = {}) {
+  const { w, h, data } = img;
+  const method = opts.method || 'none';
+  const strength = opts.strength ?? 1;
+  const serpentine = opts.serpentine !== false;
+  const b = Math.max(1, Math.min(8, bits | 0));
+  const max = (1 << b) - 1;
+  const shift = 8 - b;
+  const expand = new Uint8Array(max + 1);
+  for (let v = 0; v <= max; v++) {
+    // replicate the top bits into the low ones: 31 -> 255, 0 -> 0
+    let out = 0;
+    for (let s = 8 - b; s > -b; s -= b) out |= s >= 0 ? v << s : v >> -s;
+    expand[v] = out;
+  }
+  const out = new Uint8ClampedArray(w * h * 4);
+  const levels = max / 255;
+
+  if (method === 'psx' || method === 'none' || strength === 0 || !KERNELS[method]) {
+    const om = method === 'psx' || method === 'none' || strength === 0 ? null : orderedMap(method);
+    const psxScale = (1 << shift) / 8 * strength;  // 1 at 5 bits: the table is in 8-bit units
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const o = (y * w + x) * 4;
+        if (data[o + 3] === 0) continue;
+        if (method === 'psx' && strength !== 0) {
+          const d = Math.round(PSX_DITHER[(y & 3) * 4 + (x & 3)] * psxScale);
+          for (let c = 0; c < 3; c++) {
+            const v = data[o + c] + d;
+            out[o + c] = expand[(v < 0 ? 0 : v > 255 ? 255 : v) >> shift];
+          }
+        } else if (om || method === 'noise') {
+          const t = (om ? om.map[(y % om.size) * om.size + (x % om.size)] : hashNoise(x, y + 1)) - 0.5;
+          for (let c = 0; c < 3; c++) {
+            const q = Math.floor(data[o + c] * levels + 0.5 + t * strength);
+            out[o + c] = expand[q < 0 ? 0 : q > max ? max : q];
+          }
+        } else {
+          for (let c = 0; c < 3; c++) out[o + c] = expand[Math.round(data[o + c] * levels)];
+        }
+        out[o + 3] = data[o + 3];
+      }
+    }
+    return { w, h, data: out };
+  }
+
+  const kernel = KERNELS[method];
+  const err = new Float32Array(w * h * 3);
+  const wgt = strength / kernel.div;
+  for (let y = 0; y < h; y++) {
+    const reverse = serpentine && (y & 1) === 1;
+    for (let xi = 0; xi < w; xi++) {
+      const x = reverse ? w - 1 - xi : xi;
+      const i = y * w + x;
+      const o = i * 4;
+      if (data[o + 3] === 0) continue;
+      const e = [0, 0, 0];
+      for (let c = 0; c < 3; c++) {
+        const v = data[o + c] * levels + err[i * 3 + c];
+        const q = Math.round(v);
+        const level = q < 0 ? 0 : q > max ? max : q;
+        out[o + c] = expand[level];
+        e[c] = (v - level) * wgt;
+      }
+      out[o + 3] = data[o + 3];
+      for (let t = 0; t < kernel.taps.length; t++) {
+        const tap = kernel.taps[t];
+        const nx = reverse ? x - tap[0] : x + tap[0];
+        const ny = y + tap[1];
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const no = (ny * w + nx) * 3;
+        err[no] += e[0] * tap[2];
+        err[no + 1] += e[1] * tap[2];
+        err[no + 2] += e[2] * tap[2];
+      }
+    }
+  }
+  return { w, h, data: out };
 }
 
 export function nearestIndex(lab, pal, wl, wc) {

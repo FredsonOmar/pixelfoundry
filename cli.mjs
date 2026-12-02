@@ -27,10 +27,11 @@ Usage:
 Options:
   --size <px>          target long edge in pixels (default 128)
   --scale <method>     nearest | box | kcentroid | contrast | pixelart
-  --palette <name>     auto | <preset id>   (see --list-palettes)
+  --palette <name>     auto | rgb15 | <preset id>   (see --list-palettes)
+                       rgb15 = 15-bit direct colour, the PS1 framebuffer
   --colors <n>         palette size for --palette auto (default 16)
   --palette-file <f>   .hex / .gpl palette
-  --dither <method>    none | bayer2 | bayer4 | bayer8 | bluenoise | noise | fs |
+  --dither <method>    none | bayer2 | bayer4 | bayer8 | bluenoise | noise | psx | fs |
                        fs_lite | atkinson | jarvis | stucki | burkes | sierra3 | sierra_lite
   --strength <0..1>    dither strength (default 1)
   --dither-space <s>   srgb | linear
@@ -138,7 +139,7 @@ function parseArgs(argv) {
       case '--scale': opts.overrides.scaleMethod = normalizeScale(next()); break;
       case '--palette': {
         const v = next();
-        opts.overrides.palette = v === 'auto' ? { mode: 'auto' } : { mode: 'preset', id: v };
+        opts.overrides.palette = v === 'auto' || v === 'rgb15' ? { mode: v } : { mode: 'preset', id: v };
         break;
       }
       case '--colors': opts.overrides.palette = { ...(opts.overrides.palette || {}), count: num(next()) }; break;
@@ -423,7 +424,7 @@ const SWEEP_KEYS = {
 };
 
 function parsePaletteValue(value) {
-  if (value === 'auto') return { mode: 'auto' };
+  if (value === 'auto' || value === 'rgb15') return { mode: value };
   const shorthand = /^auto(\d+)$/i.exec(value);
   if (shorthand) return { mode: 'auto', count: Number(shorthand[1]) };
   const preset = PALETTES.find((p) => p.id === value);

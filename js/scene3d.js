@@ -128,6 +128,19 @@ export class Scene3D {
     this.renderTarget = null;
     this.pixelBuffer = null;
     this.size = { w: 0, h: 0 };
+    // PS1 mode: render small with wobbling vertices and affine textures
+    this.psx = { enabled: false, ...PSX_DEFAULTS };
+    this.psxUniforms = {
+      psxSnap: { value: PSX_DEFAULTS.snap },
+      psxAffine: { value: PSX_DEFAULTS.affine },
+      psxGrid: { value: new THREE.Vector2(PSX_DEFAULTS.res, PSX_DEFAULTS.res) },
+      psxSky: { value: new THREE.Color() },
+      psxHorizon: { value: new THREE.Color() },
+      psxGround: { value: new THREE.Color() },
+      psxFog: { value: PSX_DEFAULTS.fog },
+      psxFogRange: { value: new THREE.Vector2(1, 4) },
+      psxFogColor: { value: new THREE.Color() },
+    };
     this.setSize(512, 512);
     this.setLighting('studio');
     this.buildShadowPlane();
@@ -185,6 +198,8 @@ export class Scene3D {
       this.scene.background = null;
     }
     this.renderer.setClearAlpha(this.background.mode === 'color' ? 1 : 0);
+    // the PS1 sky light and fog colour follow the light preset and backdrop
+    this.applyPsx(false);
   }
 
   setShadow(on) {
@@ -294,6 +309,8 @@ export class Scene3D {
       this.mixer.setTime(0);
     }
     this.frameModel();
+    // a model loaded while PS1 mode is on gets the same treatment at once
+    if (this.psx.enabled) this.applyPsx(true);
     return {
       name: file.name,
       meshes: countMeshes(root),
@@ -377,8 +394,10 @@ export class Scene3D {
   /* -------------------------------------------------------------- render */
 
   setSize(w, h) {
-    if (this.size.w === w && this.size.h === h) return;
-    this.size = { w, h };
+    // the PS1 drew aliased edges: no multisampling in PS1 mode
+    const samples = this.psx.enabled ? 0 : 4;
+    if (this.size.w === w && this.size.h === h && this.size.samples === samples) return;
+    this.size = { w, h, samples };
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -386,15 +405,28 @@ export class Scene3D {
     this.renderTarget = new THREE.WebGLRenderTarget(w, h, {
       type: THREE.UnsignedByteType,
       format: THREE.RGBAFormat,
-      samples: 4,
+      samples,
     });
     this.pixelBuffer = new Uint8Array(w * h * 4);
+    this.applyPsx(false);
+  }
+
+  /**
+   * The size a capture of `w` × `h` really renders at: in PS1 mode the frame
+   * is `psx.res` lines tall (same aspect), like the console's framebuffer.
+   */
+  renderDims(w, h) {
+    if (!this.psx.enabled) return { w, h };
+    const lines = Math.min(h, this.psx.res);
+    return { w: Math.max(1, Math.round((w * lines) / h)), h: lines };
   }
 
   /** Render and return an RGBA frame (top-down rows) ready for the pipeline. */
   capture(w = this.size.w, h = this.size.h) {
+    ({ w, h } = this.renderDims(w, h));
     this.setSize(w, h);
     this.controls.update();
+    this.updatePsxFog();
     const prevTarget = this.renderer.getRenderTarget();
     this.renderer.setRenderTarget(this.renderTarget);
     this.renderer.clear();
@@ -421,6 +453,273 @@ function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
+/* ------------------------------------------------------------ PS1 mode */
+
+/**
+ * The PS1 GPU had no sub-pixel vertex positions, no perspective correction
+ * and no per-pixel lighting, and it sampled textures nearest-neighbour only.
+ * PS1 mode swaps each mesh's material for one that does what it did:
+ *
+ * - vertex snap: clip-space positions round to a `psxGrid` pixel grid, so
+ *   vertices jump from pixel to pixel as the model moves (the "wobble");
+ * - affine mapping: the texture coordinate is interpolated in screen space
+ *   instead of perspective-correct, so textures warp along polygon diagonals;
+ * - Gouraud lighting: light is computed once per vertex and interpolated,
+ *   from the scene's directional lights plus the light preset's sky colours;
+ * - fog per vertex, like the depth cueing PS1 games hid their draw distance
+ *   behind;
+ * - point sampling with no mipmaps, set on the textures themselves.
+ *
+ * The original materials are kept and come back when the mode is turned off.
+ * Strengths are uniforms (0..1), so sliders never recompile a shader.
+ */
+export const PSX_DEFAULTS = { snap: 1, affine: 1, fog: 0, res: 240 };
+
+// Diffuse light for a view-space normal, as three.js would compute it per
+// pixel: sky light from the preset's gradient plus direct light over PI.
+const PSX_LIGHT = `
+#include <lights_pars_begin>
+uniform vec3 psxSky;
+uniform vec3 psxHorizon;
+uniform vec3 psxGround;
+vec3 psxLight(vec3 n) {
+  float up = inverseTransformDirection(n, viewMatrix).y;
+  vec3 light = up >= 0.0 ? mix(psxHorizon, psxSky, up) : mix(psxHorizon, psxGround, -up);
+  #if NUM_DIR_LIGHTS > 0
+    for (int i = 0; i < NUM_DIR_LIGHTS; i++) {
+      light += saturate(dot(n, directionalLights[i].direction)) * directionalLights[i].color * RECIPROCAL_PI;
+    }
+  #endif
+  return light;
+}
+`;
+
+// PSX_FLAT: the mesh has no normals (glTF then means flat shading), so light
+// is computed once per face in the fragment shader instead of per vertex.
+const PSX_VERTEX = `
+#include <common>
+#include <batching_pars_vertex>
+#include <uv_pars_vertex>
+#include <color_pars_vertex>
+#include <morphtarget_pars_vertex>
+#include <skinning_pars_vertex>
+${PSX_LIGHT}
+uniform float psxSnap;
+uniform vec2 psxGrid;
+uniform float psxFog;
+uniform vec2 psxFogRange;
+varying vec3 vPsxLight;
+varying vec3 vPsxView;
+varying float vPsxFog;
+#ifdef USE_MAP
+  varying vec3 vPsxAffineUv;
+#endif
+void main() {
+  #include <uv_vertex>
+  #include <color_vertex>
+  #include <morphinstance_vertex>
+  #include <morphcolor_vertex>
+  #include <batching_vertex>
+  #include <beginnormal_vertex>
+  #include <morphnormal_vertex>
+  #include <skinbase_vertex>
+  #include <skinnormal_vertex>
+  #include <defaultnormal_vertex>
+  #include <begin_vertex>
+  #include <morphtarget_vertex>
+  #include <skinning_vertex>
+  #include <project_vertex>
+
+  vPsxView = -mvPosition.xyz;
+  #ifdef PSX_FLAT
+    vPsxLight = vec3(0.0);
+  #else
+    // Gouraud: light once per vertex, interpolated across the polygon
+    vPsxLight = psxLight(normalize(transformedNormal));
+  #endif
+  vPsxFog = psxFog * smoothstep(psxFogRange.x, psxFogRange.y, -mvPosition.z);
+
+  if (psxSnap > 0.0) {
+    vec2 ndc = gl_Position.xy / gl_Position.w;
+    // half the grid: NDC spans 2 units across the screen
+    vec2 snapped = floor(ndc * psxGrid * 0.5 + 0.5) / (psxGrid * 0.5);
+    gl_Position.xy = mix(ndc, snapped, psxSnap) * gl_Position.w;
+  }
+  #ifdef USE_MAP
+    // uv*w and w are each interpolated perspective-correctly; their ratio is
+    // linear in screen space, which is what affine mapping looks like
+    vPsxAffineUv = vec3(vMapUv * gl_Position.w, gl_Position.w);
+  #endif
+}
+`;
+
+const PSX_FRAGMENT = `
+#include <common>
+#include <color_pars_fragment>
+#include <uv_pars_fragment>
+#include <map_pars_fragment>
+uniform vec3 diffuse;
+uniform vec3 emissive;
+uniform float opacity;
+uniform float alphaCut;
+uniform float psxAffine;
+uniform vec3 psxFogColor;
+${PSX_LIGHT}
+varying vec3 vPsxLight;
+varying vec3 vPsxView;
+varying float vPsxFog;
+#ifdef USE_MAP
+  varying vec3 vPsxAffineUv;
+#endif
+void main() {
+  vec4 diffuseColor = vec4(diffuse, opacity);
+  #ifdef USE_MAP
+    diffuseColor *= texture2D(map, mix(vMapUv, vPsxAffineUv.xy / vPsxAffineUv.z, psxAffine));
+  #endif
+  #include <color_fragment>
+  if (diffuseColor.a < alphaCut) discard;
+  #ifdef PSX_FLAT
+    // the face normal, the way three.js finds it for flat shading
+    vec3 light = psxLight(normalize(cross(dFdx(vPsxView), dFdy(vPsxView))));
+  #else
+    vec3 light = vPsxLight;
+  #endif
+  vec3 outgoing = diffuseColor.rgb * light + emissive;
+  gl_FragColor = vec4(mix(outgoing, psxFogColor, vPsxFog), diffuseColor.a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+/** A PS1 stand-in for one original material, sharing the scene's PS1 uniforms. */
+function makePsxMaterial(source, shared, geometry) {
+  const map = source.map && source.map.isTexture ? source.map : null;
+  const material = new THREE.ShaderMaterial({
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.lights, {
+      diffuse: { value: new THREE.Color(1, 1, 1) },
+      emissive: { value: new THREE.Color(0, 0, 0) },
+      opacity: { value: 1 },
+      alphaCut: { value: 0 },
+      map: { value: null },
+      mapTransform: { value: new THREE.Matrix3() },
+    }]),
+    vertexShader: PSX_VERTEX,
+    fragmentShader: PSX_FRAGMENT,
+    lights: true,
+    fog: false,
+  });
+  if (source.flatShading || !geometry?.attributes?.normal) material.defines = { PSX_FLAT: '' };
+  // merge() clones; these must stay the scene's objects so one update reaches all
+  Object.assign(material.uniforms, shared);
+  if (source.color) material.uniforms.diffuse.value.copy(source.color);
+  if (source.emissive) material.uniforms.emissive.value.copy(source.emissive).multiplyScalar(source.emissiveIntensity ?? 1);
+  material.uniforms.opacity.value = source.opacity ?? 1;
+  material.uniforms.alphaCut.value = source.alphaTest || 0;
+  if (map) {
+    // three.js turns USE_MAP on from `material.map`; the sampler is a uniform
+    material.map = map;
+    material.uniforms.map.value = map;
+    map.updateMatrix();
+    material.uniforms.mapTransform.value.copy(map.matrix);
+  }
+  material.vertexColors = Boolean(source.vertexColors);
+  material.transparent = Boolean(source.transparent);
+  material.side = source.side ?? THREE.FrontSide;
+  material.depthWrite = source.depthWrite ?? true;
+  material.name = `${source.name || 'material'} (PS1)`;
+  return material;
+}
+
+const TEXTURE_SLOTS = ['map', 'emissiveMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'alphaMap'];
+
+/** Point sampling without mipmaps, the PS1 way; remembers the old filters. */
+function setPsxTextures(material, on) {
+  for (const slot of TEXTURE_SLOTS) {
+    const tex = material[slot];
+    if (!tex || !tex.isTexture) continue;
+    if (on) {
+      if (!tex.userData.psxSaved) {
+        tex.userData.psxSaved = { mag: tex.magFilter, min: tex.minFilter, mip: tex.generateMipmaps, aniso: tex.anisotropy };
+      }
+      tex.magFilter = THREE.NearestFilter;
+      tex.minFilter = THREE.NearestFilter;
+      tex.generateMipmaps = false;
+      tex.anisotropy = 1;
+    } else if (tex.userData.psxSaved) {
+      const saved = tex.userData.psxSaved;
+      tex.magFilter = saved.mag;
+      tex.minFilter = saved.min;
+      tex.generateMipmaps = saved.mip;
+      tex.anisotropy = saved.aniso;
+      delete tex.userData.psxSaved;
+    }
+    tex.needsUpdate = true;
+  }
+}
+
+Object.assign(Scene3D.prototype, {
+  /**
+   * PS1 mode. `res` is the vertical resolution of the snap grid and of the
+   * render itself (the console drew 240 lines); `snap` and `affine` are 0..1.
+   */
+  setPsx(options = {}) {
+    const next = { ...this.psx, ...options };
+    next.res = clamp(Math.round(Number(next.res) || PSX_DEFAULTS.res), 60, 480);
+    const unit = (v, fallback) => (Number.isFinite(Number(v)) ? clamp(Number(v), 0, 1) : fallback);
+    next.snap = unit(next.snap, PSX_DEFAULTS.snap);
+    next.affine = unit(next.affine, PSX_DEFAULTS.affine);
+    next.fog = unit(next.fog, PSX_DEFAULTS.fog);
+    const toggled = Boolean(next.enabled) !== Boolean(this.psx.enabled);
+    this.psx = { ...next, enabled: Boolean(next.enabled) };
+    this.applyPsx(toggled);
+  },
+
+  applyPsx(swap = true) {
+    const on = this.psx.enabled;
+    const u = this.psxUniforms;
+    u.psxSnap.value = this.psx.snap;
+    u.psxAffine.value = this.psx.affine;
+    u.psxFog.value = this.psx.fog;
+    // the snap grid follows the render's aspect, so pixels stay square
+    const aspect = this.size.w / Math.max(1, this.size.h);
+    u.psxGrid.value.set(Math.round(this.psx.res * aspect), this.psx.res);
+    // sky light from the preset's environment gradient, which the PS1 material
+    // cannot sample; fog fades to the backdrop, or to black on a transparent one
+    const env = (LIGHT_PRESETS[this.lightPreset] || LIGHT_PRESETS.studio).env;
+    u.psxSky.value.set(env[0]);
+    u.psxHorizon.value.set(env[1]);
+    u.psxGround.value.set(env[2]);
+    u.psxFogColor.value.set(this.background.mode === 'color' ? this.background.color : '#000000');
+    if (!this.model || !swap) return;
+    this.model.traverse((child) => {
+      if (!child.isMesh) return;
+      if (on && !child.userData.psxOriginal) {
+        const original = child.material;
+        child.userData.psxOriginal = original;
+        const list = Array.isArray(original) ? original : [original];
+        for (const m of list) if (m) setPsxTextures(m, true);
+        child.material = Array.isArray(original)
+          ? original.map((m) => makePsxMaterial(m || {}, u, child.geometry))
+          : makePsxMaterial(original || {}, u, child.geometry);
+      } else if (!on && child.userData.psxOriginal) {
+        const stand = Array.isArray(child.material) ? child.material : [child.material];
+        for (const m of stand) m?.dispose();
+        child.material = child.userData.psxOriginal;
+        delete child.userData.psxOriginal;
+        const list = Array.isArray(child.material) ? child.material : [child.material];
+        for (const m of list) if (m) setPsxTextures(m, false);
+      }
+    });
+  },
+
+  /** Fog spans the model, near side to far side, at the current distance. */
+  updatePsxFog() {
+    const dist = this.camera.position.distanceTo(this.controls.target);
+    // the model is normalised to a 2-unit box: its bounding sphere is ≤ √3
+    this.psxUniforms.psxFogRange.value.set(Math.max(0.01, dist - 0.6), dist + 1.4);
+  },
+});
+
 function countMeshes(root) {
   let n = 0;
   root.traverse((o) => { if (o.isMesh) n++; });
@@ -430,7 +729,9 @@ function countMeshes(root) {
 function disposeObject(root) {
   root.traverse((o) => {
     if (o.geometry) o.geometry.dispose();
-    const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+    const list = (m) => (m ? (Array.isArray(m) ? m : [m]) : []);
+    // in PS1 mode the originals wait in userData; they go too
+    const mats = [...list(o.material), ...list(o.userData?.psxOriginal)];
     for (const m of mats) {
       for (const key of Object.keys(m)) {
         const value = m[key];

@@ -5,6 +5,8 @@ export const SCENE_PRESET_LIMIT = 30;
 export const SCENE_PRESET_KEY = 'pixelmill.scenePresets';
 export const SCENE_LIGHTS = ['studio', 'sunset', 'neon', 'soft', 'flat'];
 export const SCENE_SIZES = [256, 512, 768, 1024];
+// PS1 mode: vertical resolution of the render and its vertex grid
+export const SCENE_PSX_LINES = [120, 160, 192, 240];
 
 const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
 const isHex = (value) => /^#[0-9a-f]{6}$/i.test(String(value || ''));
@@ -31,6 +33,16 @@ export function normalizeScenePreset(input) {
   const mode = input.backdrop?.mode === 'color' ? 'color' : 'transparent';
   const color = isHex(input.backdrop?.color) ? String(input.backdrop.color).toLowerCase() : '#20242c';
   const size = SCENE_SIZES.includes(Number(input.size)) ? Number(input.size) : 512;
+  // presets saved before PS1 mode existed come back with it off
+  const psxIn = input.psx && typeof input.psx === 'object' ? input.psx : {};
+  const unit = (value, fallback) => (Number.isFinite(Number(value)) ? clamp(Number(value), 0, 1) : fallback);
+  const psx = {
+    enabled: Boolean(psxIn.enabled),
+    snap: unit(psxIn.snap, 1),
+    affine: unit(psxIn.affine, 1),
+    fog: unit(psxIn.fog, 0),
+    res: SCENE_PSX_LINES.includes(Number(psxIn.res)) ? Number(psxIn.res) : 240,
+  };
   return {
     name,
     view: {
@@ -42,6 +54,7 @@ export function normalizeScenePreset(input) {
     backdrop: { mode, color },
     size,
     shadow: Boolean(input.shadow),
+    psx,
   };
 }
 

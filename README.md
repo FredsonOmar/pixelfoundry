@@ -93,16 +93,19 @@ source frame
   Game Boy, dither-heavy "v1 look", plus your own saved ones. Shift-click a saved preset
   to delete it (with confirmation). If the browser refuses storage, presets still work
   for the current session and the app says so.
-- **Styles:** 22 complete looks in the toolbar — NES Sprite, SNES Sprite, PICO-8 Toy,
+- **Styles:** 23 complete looks in the toolbar — NES Sprite, SNES Sprite, PICO-8 Toy,
   Game Boy Pocket, Arcade, 1-Bit Ink, Engraving, Blueprint, Riso Print, Cel Shade,
   Sticker, Amber Terminal, CGA DOS, GBA Sprite, Halftone, Newsprint, Pop Poster,
-  Line Art, CRT Scanlines, Noir, Stained Glass, Pastel. A style sets resolution,
+  Line Art, CRT Scanlines, Noir, Stained Glass, Pastel, PlayStation. A style sets resolution,
   palette, dither, bands, hatching, inks, dot screens and outline together, because
   a look is not one slider. See below.
 - **3D models:** load `.glb`/`.gltf`/`.obj`/`.stl`, orbit the model, pick a camera
   preset, a light preset and a backdrop, then the live render feeds the same pixel
-  pipeline. Scene presets save the camera, light, backdrop, shadow and render size.
-  See below.
+  pipeline. Scene presets save the camera, light, backdrop, shadow, render size and
+  PS1 mode. See below.
+- **PS1 look:** a *15-bit colour* palette mode and the console's own 4×4 dither turn
+  any image into PlayStation colour; *PS1 mode* in the 3D panel renders models the way
+  the console drew them. See below.
 - **Language:** the app UI, dialogs, tooltips, filter labels, zoom readout, import
   progress and app-generated notices/errors switch between English and Português (BR),
   and the choice is remembered. The CLI and its output stay in English.
@@ -154,12 +157,47 @@ GLB / GLTF / OBJ / STL
   *solid* + *ground shadow* gives a scene you can key out with the normal colour key.
 - **Render size:** 256 / 512 / 1024 px; the pipeline then downscales to your pixel size,
   so a 512 px render at 96 px output keeps clean edges and K-centroid flat blocks.
-- **Scene presets:** save the current camera angles, light, backdrop, shadow and render
-  size under a name, then reapply it in one click. Up to 30 live in `localStorage`; the
+- **Scene presets:** save the current camera angles, light, backdrop, shadow, render
+  size and PS1 mode under a name, then reapply it in one click. Presets saved before
+  PS1 mode existed load with it off. Up to 30 live in `localStorage`; the
   selector returns to *Custom* as soon as you orbit or change a control. Deleting asks
   for confirmation, and if storage is unavailable the change is kept for the session
   with a warning (invalid names, cameras and the 30-preset limit also have clear,
   localized messages).
+
+### PS1 look
+
+Two parts, because the PlayStation look comes from two places.
+
+**Colour, for any image.** The console drew into a 15-bit framebuffer and dithered
+every shaded polygon with one fixed table. The *15-bit colour (PS1)* palette mode
+(`--palette rgb15`) drops each channel to 5 bits instead of searching a palette, and
+the *PlayStation 4×4* dither (`--dither psx`) is the GPU's own table from
+[psx-spx](https://psx-spx.consoledev.net/graphicsprocessingunitgpu/): add the offset
+for the pixel's place in its 4×4 block, clamp to 0–255, drop the low 3 bits. The other
+dithers work in this mode too, in 5-bit steps. The `ps1` style puts it together at
+320 px; `tools/test-dither.mjs` checks the result against that rule value by value.
+
+**Geometry, for 3D models.** *PS1 mode* in the 3D panel swaps each mesh's material
+for one that renders the way the console did:
+
+- the frame renders at 240 lines (or 192, 160, 120), with no anti-aliasing;
+- *vertex wobble*: vertex positions snap to that pixel grid, so they jump from
+  pixel to pixel as the model moves;
+- *texture warp*: textures are interpolated in screen space instead of
+  perspective-correct, so they bend along polygon diagonals;
+- light is computed once per vertex and interpolated (Gouraud), from the light
+  preset's lamps and sky colours;
+- textures are sampled nearest-neighbour, without mipmaps;
+- optional *fog* fades the far side of the model to the backdrop colour (black on a
+  transparent backdrop), like the depth cueing PS1 games used.
+
+Turning the mode on also applies the `ps1` style, so the render gets the 15-bit colour
+and the console's dither too; `Ctrl+Z` takes the style back. The original materials
+are kept and return when the mode is off. Animations, turntables and captured views
+work as usual, and the wobble shows best in a turntable or a sampled clip. PS1 mode
+ignores the materials' metalness, roughness, normal maps and reflections, as the
+console had none of them, and it has no specular highlights.
 
 three.js (0.169) is vendored under `vendor/three/` and imported lazily: the image
 workflow never downloads it. Supported: `.glb` (recommended, self-contained), `.gltf`
@@ -306,6 +344,7 @@ patch in `js/styles.js` plus seven passes in `js/stylize.js`:
 | `noir` | 112 px, black and white, 4 bands and hatching |
 | `glass` | 128 px, saturated panels closed by an inner lead line |
 | `pastel` | 112 px, soft Sweetie-16 palette with wide bands |
+| `ps1` | 320 px, 15-bit colour with the PlayStation's own 4×4 dither |
 
 ```bash
 node cli.mjs --list-styles
@@ -346,7 +385,7 @@ Flags cover the whole pipeline:
 | recipes | `--preset --style --settings --sweep --list-palettes --list-presets --list-styles` |
 
 Every one of them is emitted by the app's *Command line…* dialog, and the printed
-command reproduces the preview exactly (checked for all 22 styles, every toolbar
+command reproduces the preview exactly (checked for all 23 styles, every toolbar
 preset and the cutout, alpha, serpentine and outline-growth settings).
 
 ### What the CLI can read
@@ -756,7 +795,7 @@ along the top and left edge). It now clamps each sample, like every other filter
 - **CLI parity covers the pipeline, not the new batch workflows**: every filter, style
   pass, cleanup and palette option has a flag, and `--settings` JSON can still override
   everything; the app's *Command line…* dialog reproduces the preview **pixel for pixel**
-  (checked for all 22 styles). Projects, video sampling, the variations grid and scene
+  (checked for all 23 styles). Projects, video sampling, the variations grid and scene
   presets are app-side features.
 - **Styles are 22 hand-authored looks**, not a generative style space: no blending two
   styles, no learned style transfer. Hatching is a fixed diagonal rule rather than
@@ -850,7 +889,7 @@ npm run test:extension # enables the installed extension and renders with it
 
 Two things are checked, and both fail loudly:
 
-1. `tools/test-pipeline.mjs` renders the fixtures through every preset and all 22
+1. `tools/test-pipeline.mjs` renders the fixtures through every preset and all 23
    styles into `test/out/montage.png` / `test/out/styles.png`, and fails a style
    that comes out empty or over its palette budget.
 2. `tools/test-cli-parity.mjs` converts the portrait fixture twice per style —

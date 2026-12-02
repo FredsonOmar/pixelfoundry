@@ -1,6 +1,6 @@
 // The conversion pipeline: source frame -> pixel-art frame.
 
-import { compilePalette, quantize, extractPalette, paletteFromSamples, samplePixels } from './dither.js';
+import { compilePalette, quantize, quantizeBits, extractPalette, paletteFromSamples, samplePixels } from './dither.js';
 import { downscale, snapToPixelGrid } from './scale.js';
 import { applyFilters } from './filters.js';
 import { quickKey, colorKey, addOutline, removeStrayPixels, hardAlpha, trimTransparent } from './bgremove.js';
@@ -147,15 +147,23 @@ export function convertFrame(frame, settings, sharedColors) {
   if (st.inklines > 0) cur = inklines(cur, st.inklines);
   const tStyle = now();
 
-  const hexColors = resolvePalette(settings, cur, sharedColors);
-  const pal = compiled(hexColors);
-  const quant = quantize(cur, pal, {
-    method: settings.dither.method,
-    strength: settings.dither.strength,
-    serpentine: settings.dither.serpentine,
-    material: settings.dither.material,
-    space: settings.dither.space,
-  });
+  // 15-bit direct colour (the PS1 framebuffer) has no palette to search: the
+  // channels drop to 5 bits. Hue keep and the dither space do not apply.
+  const direct = settings.palette.mode === 'rgb15';
+  const hexColors = direct ? [] : resolvePalette(settings, cur, sharedColors);
+  const quant = direct
+    ? quantizeBits(cur, 5, {
+      method: settings.dither.method,
+      strength: settings.dither.strength,
+      serpentine: settings.dither.serpentine,
+    })
+    : quantize(cur, compiled(hexColors), {
+      method: settings.dither.method,
+      strength: settings.dither.strength,
+      serpentine: settings.dither.serpentine,
+      material: settings.dither.material,
+      space: settings.dither.space,
+    });
   const tQuant = now();
 
   let result = { w, h, data: quant.data };
@@ -324,8 +332,9 @@ export function commandLineText(settings, input = 'in.png', output = 'out.png') 
     ['colors', settings.palette.mode === 'auto' ? settings.palette.count : null],
     ['dither', settings.dither.method],
     ['strength', settings.dither.strength !== 1 ? settings.dither.strength : null],
-    ['dither-space', settings.dither.space !== 'srgb' ? settings.dither.space : null],
-    ['hue-keep', settings.dither.material ? settings.dither.material : null],
+    // direct colour ignores both, so printing them would only add noise
+    ['dither-space', settings.palette.mode !== 'rgb15' && settings.dither.space !== 'srgb' ? settings.dither.space : null],
+    ['hue-keep', settings.palette.mode !== 'rgb15' && settings.dither.material ? settings.dither.material : null],
     // 0 is a real value here (Style "etch" disables it), so compare to the default
     ['keep-thin', settings.keepThinLines !== DEFAULTS.keepThinLines ? settings.keepThinLines : null],
     ['median', settings.filters.median || null],

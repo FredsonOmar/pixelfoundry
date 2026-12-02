@@ -1546,6 +1546,8 @@ async function ensureScene() {
       s.controls.enabled = state.mode === '3d';
       s.controls.addEventListener('change', onOrbitChange);
       s.controls.addEventListener('start', markScenePresetCustom);
+      // the panel can be set before the scene exists (it loads on first use)
+      s.setPsx(psxControls());
       scene3d = s;
       return s;
     })().catch((error) => {
@@ -1641,7 +1643,28 @@ function currentScenePreset(name) {
     backdrop: { mode: $('#backdrop-mode').value, color: $('#backdrop-color').value },
     size: renderSize(),
     shadow: $('#shadow3d').checked,
+    psx: psxControls(),
   });
+}
+
+/** The PS1 mode as the 3D panel shows it. */
+function psxControls() {
+  return {
+    enabled: $('#psx3d').checked,
+    res: Number($('#psx3d-res').value) || 240,
+    snap: Number($('#psx3d-snap').value),
+    affine: Number($('#psx3d-affine').value),
+    fog: Number($('#psx3d-fog').value),
+  };
+}
+
+function showPsxControls(psx) {
+  $('#psx3d').checked = psx.enabled;
+  $('#psx3d-res').value = String(psx.res);
+  $('#psx3d-snap').value = String(psx.snap);
+  $('#psx3d-affine').value = String(psx.affine);
+  $('#psx3d-fog').value = String(psx.fog);
+  $('#psx3d-options').hidden = !psx.enabled;
 }
 
 function localizedScenePresetError(error) {
@@ -1713,6 +1736,9 @@ function applyScenePreset(name) {
   scene3d.setLighting(preset.light);
   scene3d.setBackdrop(preset.backdrop.mode, preset.backdrop.color);
   scene3d.setShadow(preset.shadow);
+  // a preset brings the render back as saved; the pixel settings stay as they are
+  scene3d.setPsx(preset.psx);
+  showPsxControls(preset.psx);
   scene3d.setSize(preset.size, preset.size);
   $('#light-preset').value = preset.light;
   $('#backdrop-mode').value = preset.backdrop.mode;
@@ -3103,6 +3129,7 @@ function describeSettings(s) {
   const bits = [];
   if (s.palette?.mode === 'auto') bits.push(`auto ${s.palette.count || 16} colours`);
   else if (s.palette?.mode === 'preset') bits.push(s.palette.id);
+  else if (s.palette?.mode === 'rgb15') bits.push('15-bit');
   if (s.dither?.method && s.dither.method !== 'none') bits.push(s.dither.method);
   if (s.scaleMethod) bits.push(s.scaleMethod);
   if (s.targetPx) bits.push(`${s.targetPx}px`);
@@ -4298,6 +4325,37 @@ function setupButtons() {
     pinPalette = null;
     refreshLive();
   });
+  $('#psx3d').addEventListener('change', (e) => {
+    $('#psx3d-options').hidden = !e.target.checked;
+    if (!scene3d) return;
+    markScenePresetCustom();
+    scene3d.setPsx({ enabled: e.target.checked });
+    // the render alone wobbles; the 15-bit colour and the console's dither
+    // come from the pixel pipeline, so turning the mode on brings both
+    if (e.target.checked) {
+      const style = STYLES.find((s) => s.id === 'ps1');
+      if (style) {
+        setSettings(makeSettings(style.settings));
+        showAppNotice(tr('PlayStation style applied. Ctrl+Z undoes it.'), { kind: 'info' });
+      }
+    }
+    pinPalette = null;
+    refreshLive();
+  });
+  $('#psx3d-res').addEventListener('change', (e) => {
+    if (!scene3d) return;
+    markScenePresetCustom();
+    scene3d.setPsx({ res: Number(e.target.value) });
+    refreshLive();
+  });
+  for (const [id, key] of [['#psx3d-snap', 'snap'], ['#psx3d-affine', 'affine'], ['#psx3d-fog', 'fog']]) {
+    $(id).addEventListener('input', (e) => {
+      if (!scene3d) return;
+      markScenePresetCustom();
+      scene3d.setPsx({ [key]: Number(e.target.value) });
+      refreshLive();
+    });
+  }
   $('#btn-turnaround').addEventListener('click', () => captureTurnaround(8));
   $('#btn-addview').addEventListener('click', addThisView);
   $('#btn-clip-capture').addEventListener('click', captureClip);
