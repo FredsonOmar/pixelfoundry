@@ -328,13 +328,18 @@ source sound
   Below 1, the level fades in slow swells about 1.5 s apart, short dropouts cut in, hiss
   rises where the signal fades, crackle pops, and the detector starts to clip.
 - **Presets:** Clean, 8-bit console, Lo-fi crunch, AM radio, Weak signal, Almost lost.
-- **Play original / Play result** to compare, **Download WAV** to keep it (16-bit PCM,
-  at the source's sample rate). The noise is seeded, so the same file and settings
-  always give the same WAV. The settings are remembered between visits.
+- **Play original / Play result** to compare, **Download WAV** to keep it (16-bit PCM).
+  The noise is seeded, so the same file and settings always give the same WAV. The
+  settings are remembered between visits.
+- **Off the main thread:** the radio chain costs about 0.6 s per minute of stereo, so
+  it runs in a worker; the page stays responsive while a long file processes. Moving a
+  slider while the result plays restarts it once with the new settings.
 
 The app decodes whatever the browser decodes (MP3, AAC, Ogg, WAV, and the sound of
-MP4/WebM videos in Chromium browsers) and takes up to 10 minutes. The CLI runs the same
-code on PCM WAV:
+MP4/WebM videos in Chromium browsers) and takes up to 10 minutes. A WAV keeps its own
+samples and sample rate; other formats come back at the browser's output rate (often
+48 kHz), because the browser resamples them and does not report the original. The CLI
+runs the same code on PCM WAV:
 
 ```bash
 node cli.mjs --audio voice.wav voice-radio.wav --audio-preset weak
@@ -889,6 +894,7 @@ tools/test-dither.mjs       shipped blue noise, memoised matching, 15-bit colour
 tools/test-audio.mjs        WAV read/write, bit depth and rate, radio band/noise/fading, CLI --audio
 js/audio.js                 audio bitcrusher, weak-radio effect, WAV codec (no DOM)
 js/audio-tool.js            the app's audio dialog: decode, play, download
+js/audio-worker.js          runs the audio chain off the page
 tools/test-filters.mjs      the fast filters against naive reference implementations
 tools/test-images.mjs       JPEG vs Chrome's decode, BMP round-trips, sniffing, mixed folders
 demo/filters.html           the filter speed table and the median border fix

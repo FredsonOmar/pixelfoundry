@@ -148,6 +148,7 @@ const MESSAGES = {
   'original rate': { en: 'original rate', pt: 'taxa original' },
   '{bits} bits · {rate} · signal {signal}%': { en: '{bits} bits · {rate} · signal {signal}%', pt: '{bits} bits · {rate} · sinal {signal}%' },
   '{name} saved.': { en: '{name} saved.', pt: '{name} salvo.' },
+  'Could not process the audio: {message}': { en: 'Could not process the audio: {message}', pt: 'Não foi possível processar o áudio: {message}' },
   'This browser cannot decode audio.': { en: 'This browser cannot decode audio.', pt: 'Este navegador não consegue decodificar áudio.' },
   'Could not decode {name}: the browser does not support this audio format.': {
     en: 'Could not decode {name}: the browser does not support this audio format.',
