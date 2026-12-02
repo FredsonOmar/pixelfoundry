@@ -1,10 +1,14 @@
 // Quantiser details that a visual smoke test would not catch.
 //
 //   node tools/test-dither.mjs
+import fs from 'node:fs';
+import path from 'node:path';
+import { decodePng } from './png.mjs';
 import {
-  blueNoiseMap, bundledBlueNoise, compilePalette, nearestIndex, PSX_DITHER, quantize, quantizeBits,
+  blueNoiseMap, bundledBlueNoise, compilePalette, extractPalette, nearestIndex, PSX_DITHER, quantize, quantizeBits,
 } from '../js/dither.js';
-import { SRGB_TO_LINEAR, rgbToOklab } from '../js/color.js';
+import { downscale } from '../js/scale.js';
+import { SRGB_TO_LINEAR, hexToRgb, rgbToOklab } from '../js/color.js';
 
 const failures = [];
 const check = (ok, message) => { if (!ok) failures.push(message); };
@@ -93,9 +97,42 @@ const check = (ok, message) => { if (!ok) failures.push(message); };
   check(levels.size === 2, `rgb15 fs: flat grey should alternate between 2 levels, got ${levels.size}`);
 }
 
+/* ------------------------------------------- automatic palette quality */
+// Error from each pixel to its nearest palette colour, in Oklab ×100 (~ΔE).
+// Clustering in linear RGB scored p95 8.74 on these cases, in Oklab 6.71;
+// the bound sits between them, so a regression to the old space fails.
+{
+  const root = path.resolve(import.meta.dirname, '..');
+  const lab = (r, g, b) => rgbToOklab(SRGB_TO_LINEAR[r], SRGB_TO_LINEAR[g], SRGB_TO_LINEAR[b], [0, 0, 0]);
+  let p95sum = 0, cases = 0;
+  for (const name of ['portrait.png', 'landscape.png', 'sprite.png', 'sheet.png']) {
+    const src = decodePng(fs.readFileSync(path.join(root, 'test', 'fixtures', name)));
+    const k = Math.min(1, 160 / Math.max(src.w, src.h));
+    const img = downscale(src, Math.round(src.w * k), Math.round(src.h * k), 'box');
+    for (const count of [4, 8, 16, 32]) {
+      const hexes = extractPalette(img, count);
+      check(hexes.length === count, `palette ${name}: asked ${count} colours, got ${hexes.length}`);
+      const pal = hexes.map((hex) => lab(...hexToRgb(hex)));
+      const errs = [];
+      for (let i = 0; i < img.data.length; i += 4) {
+        if (img.data[i + 3] < 16) continue;
+        const p = lab(img.data[i], img.data[i + 1], img.data[i + 2]);
+        let best = Infinity;
+        for (const q of pal) best = Math.min(best, (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2);
+        errs.push(Math.sqrt(best) * 100);
+      }
+      errs.sort((a, b) => a - b);
+      p95sum += errs[Math.floor(errs.length * 0.95)];
+      cases++;
+    }
+  }
+  const p95 = p95sum / cases;
+  check(p95 < 7.7, `palette: average 95th-percentile error ${p95.toFixed(2)}, expected under 7.7`);
+}
+
 if (failures.length) {
   console.error(`dither: ${failures.length} failure(s)`);
   for (const line of failures) console.error('  ' + line);
   process.exit(1);
 }
-console.log('dither: shipped blue noise matches blueNoiseMap(64), memoised matching matches a palette scan, 15-bit colour follows the PS1 GPU');
+console.log('dither: shipped blue noise matches blueNoiseMap(64), memoised matching matches a palette scan, 15-bit colour follows the PS1 GPU, palette quality holds');
