@@ -83,6 +83,8 @@ function saveOnion() {
 }
 
 let sharedPaletteCache = { key: '', colors: null };
+// the batch at output size, kept by the palette worker job (see sharedPaletteForFrames)
+let paletteThumbCache = { key: '', thumbs: null };
 // Index of the thumbnail currently being dragged by this page. External drags
 // (files, text from another app) leave it null and must never reorder frames.
 let frameDragIndex = null;
@@ -1413,25 +1415,52 @@ function scheduleProcess(immediate = false) {
 function sharedPaletteForFrames() {
   if (!(state.settings.palette.mode === 'auto' && state.settings.sharedPalette)) return null;
   if (state.frames.length < 2) return null;
-  // the background key shapes which colours get sampled, so it is part of the key
-  const bg = state.settings.bg;
-  const bgKey = bg.enabled ? `${bg.mode}:${bg.tolerance}:${bg.softness}:${bg.color}` : 'off';
-  const key = `${state.stamp}|${state.settings.targetPx}|${state.settings.palette.count}|${state.frames.length}|${bgKey}`;
+  const key = sharedPaletteKey(state.frames, state.settings);
   // Callers cancel the live lane first, so a build still running from an earlier
   // edit is dead by now even with the same key: only a finished one is reused.
   if (sharedPaletteCache.key !== key || !sharedPaletteCache.done) {
     const frames = state.frames;
     const settings = state.settings;
+    // The full sources are copied into the worker on every post, which blocks
+    // this thread (~200 MB for 120 HD frames). The worker hands back the frames
+    // at output size once; later builds for the same frames and size send those.
+    const thumbKey = `${state.stamp}|${state.frames.length}|${settings.targetPx}`;
+    const thumbs = paletteThumbCache.key === thumbKey ? paletteThumbCache.thumbs : null;
     const entry = { key, colors: null, done: false };
     entry.colors = postJob(
       liveLane,
-      { type: 'palette', frames: frames.map((f) => ({ w: f.w, h: f.h, data: f.data })), settings },
-      () => paletteForFrames(frames, settings),
-    );
-    entry.colors.then(() => { entry.done = true; }, () => {});
+      {
+        type: 'palette',
+        frames: thumbs || frames.map((f) => ({ w: f.w, h: f.h, data: f.data })),
+        settings,
+        keepThumbs: !thumbs,
+      },
+      () => ({ colors: paletteForFrames(frames, settings) }),
+    ).then((result) => {
+      if (result.thumbs) paletteThumbCache = { key: thumbKey, thumbs: result.thumbs };
+      return result.colors;
+    });
+    entry.colors.then((colors) => { entry.done = true; entry.value = colors; }, () => {});
     sharedPaletteCache = entry;
   }
   return sharedPaletteCache.colors;
+}
+
+/**
+ * The finished shared palette for these frames and settings, if the preview
+ * already built it; null otherwise. Export uses it so the file matches the
+ * preview without rebuilding the palette on this thread.
+ */
+function finishedSharedPalette(frames, settings) {
+  if (frames !== state.frames || !sharedPaletteCache.done) return null;
+  return sharedPaletteCache.key === sharedPaletteKey(frames, settings) ? sharedPaletteCache.value.slice() : null;
+}
+
+/** What the shared palette depends on; the background key shapes which colours get sampled. */
+function sharedPaletteKey(frames, settings) {
+  const bg = settings.bg;
+  const bgKey = bg.enabled ? `${bg.mode}:${bg.tolerance}:${bg.softness}:${bg.color}` : 'off';
+  return `${state.stamp}|${settings.targetPx}|${settings.palette.count}|${frames.length}|${bgKey}`;
 }
 
 /**
@@ -3384,7 +3413,8 @@ function captureExportSnapshot({ withPalette = true, frames: sourceFrames = stat
     if (pinned) {
       shared = pinned.slice();
     } else if (withPalette && settings.palette.mode === 'auto' && settings.sharedPalette && frames.length > 1) {
-      shared = paletteForFrames(frames, settings);
+      // the preview's palette when it is current; otherwise build it here
+      shared = finishedSharedPalette(sourceFrames, settings) || paletteForFrames(frames, settings);
     }
     const safeIndex = clamp(index, 0, Math.max(0, frames.length - 1));
     const results = new Map(state.results);

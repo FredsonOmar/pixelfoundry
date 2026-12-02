@@ -199,6 +199,19 @@ export function convertFrame(frame, settings, sharedColors) {
 }
 
 /**
+ * The frames as `paletteForFrames` samples them: box-downscaled to the output
+ * size. Feeding these back in gives the same palette as the full sources (at
+ * that size the downscale is a copy), so a caller can keep them and skip
+ * resending hundreds of megabytes when only the colour count changes.
+ */
+export function paletteThumbnails(frames, settings) {
+  return frames.map((f) => {
+    const { w, h } = targetSize(f.w, f.h, settings.targetPx);
+    return downscale(f, w, h, 'box');
+  });
+}
+
+/**
  * Palette shared by every frame of an animation (avoids flicker). The
  * background key runs first, as it does in `convertFrame`, so a keyed-out
  * backdrop does not spend palette slots on colours no frame will show.

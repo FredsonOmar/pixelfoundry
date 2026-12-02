@@ -2,7 +2,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { decodePng, encodePng } from './png.mjs';
-import { convertFrame, makeSettings, PRESETS, targetSize } from '../js/pipeline.js';
+import {
+  convertFrame, makeSettings, paletteForFrames, paletteThumbnails, PRESETS, targetSize,
+} from '../js/pipeline.js';
 import { STYLES } from '../js/styles.js';
 import { upscaleNearest, downscale } from '../js/scale.js';
 
@@ -118,6 +120,19 @@ console.log('wrote', path.join(outDir, 'styles.png'), styleSheet.w + 'x' + style
 const m = montage(tiles, 2);
 fs.writeFileSync(path.join(outDir, 'montage.png'), encodePng(m));
 console.log('wrote', path.join(outDir, 'montage.png'), m.w + 'x' + m.h);
+
+// The app keeps the batch at output size and rebuilds the shared palette from
+// that; it must be the palette the full sources give, with or without a key.
+for (const bg of [{ enabled: false }, { enabled: true, mode: 'quick', tolerance: 0.12 }]) {
+  const settings = makeSettings({ targetPx: 96, palette: { mode: 'auto', count: 12 }, bg });
+  const full = paletteForFrames([portrait, landscape], settings);
+  const thumbs = paletteForFrames(paletteThumbnails([portrait, landscape], settings), settings);
+  if (full.join() !== thumbs.join()) {
+    console.error(`shared palette from thumbnails differs (bg ${bg.enabled ? 'on' : 'off'}): ${full.join()} vs ${thumbs.join()}`);
+    process.exitCode = 1;
+  }
+}
+console.log('shared palette: thumbnails give the same colours as the full frames');
 
 // single large output for inspection
 const big = convertFrame(portrait, makeSettings({ targetPx: 96, palette: { mode: 'auto', count: 16 }, dither: { method: 'fs' } }));

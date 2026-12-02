@@ -402,13 +402,53 @@ export class Scene3D {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     if (this.renderTarget) this.renderTarget.dispose();
+    if (this.outputTarget) this.outputTarget.dispose();
+    // three.js renders into a target in linear light and skips tone mapping, so
+    // the scene goes into a half-float target and the output pass below does
+    // what rendering to the screen would: tone map, encode sRGB, add the backdrop
     this.renderTarget = new THREE.WebGLRenderTarget(w, h, {
-      type: THREE.UnsignedByteType,
+      type: THREE.HalfFloatType,
       format: THREE.RGBAFormat,
       samples,
     });
+    this.outputTarget = new THREE.WebGLRenderTarget(w, h, {
+      type: THREE.UnsignedByteType,
+      format: THREE.RGBAFormat,
+      depthBuffer: false,
+    });
     this.pixelBuffer = new Uint8Array(w * h * 4);
     this.applyPsx(false);
+  }
+
+  /**
+   * The output pass, built once: a full-screen triangle that reads the linear
+   * render and writes display-ready sRGB.
+   */
+  outputPass() {
+    if (this.output) return this.output;
+    const material = new THREE.ShaderMaterial({
+      uniforms: {
+        tSource: { value: null },
+        backdrop: { value: new THREE.Vector3() },
+        solid: { value: 0 },
+        aces: { value: 1 },
+        exposure: { value: 1 },
+      },
+      vertexShader: OUTPUT_VERTEX,
+      fragmentShader: OUTPUT_FRAGMENT,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.frustumCulled = false;
+    const scene = new THREE.Scene();
+    scene.add(mesh);
+    this.output = { scene, camera: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), material };
+    return this.output;
   }
 
   /**
@@ -427,12 +467,35 @@ export class Scene3D {
     this.setSize(w, h);
     this.controls.update();
     this.updatePsxFog();
-    const prevTarget = this.renderer.getRenderTarget();
-    this.renderer.setRenderTarget(this.renderTarget);
-    this.renderer.clear();
-    this.renderer.render(this.scene, this.camera);
-    this.renderer.readRenderTargetPixels(this.renderTarget, 0, 0, w, h, this.pixelBuffer);
-    this.renderer.setRenderTarget(prevTarget);
+    const r = this.renderer;
+    const prevTarget = r.getRenderTarget();
+    const prevClear = r.getClearAlpha();
+    // the backdrop is added in the output pass, untouched by tone mapping, as
+    // three.js does for a background colour on screen; the scene renders on clear
+    const background = this.scene.background;
+    this.scene.background = null;
+    r.setClearAlpha(0);
+    r.setRenderTarget(this.renderTarget);
+    r.clear();
+    r.render(this.scene, this.camera);
+    this.scene.background = background;
+
+    const pass = this.outputPass();
+    const u = pass.material.uniforms;
+    u.tSource.value = this.renderTarget.texture;
+    const solid = this.background.mode === 'color';
+    u.solid.value = solid ? 1 : 0;
+    // the picked colour as it is written, in sRGB: #808080 must come back 128
+    const bg = new THREE.Color(this.background.color).getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace);
+    u.backdrop.value.set(bg.r, bg.g, bg.b);
+    // the PS1 had no tone mapping: its lit colours simply clip
+    u.aces.value = !this.psx.enabled && r.toneMapping === THREE.ACESFilmicToneMapping ? 1 : 0;
+    u.exposure.value = r.toneMappingExposure;
+    r.setRenderTarget(this.outputTarget);
+    r.render(pass.scene, pass.camera);
+    r.readRenderTargetPixels(this.outputTarget, 0, 0, w, h, this.pixelBuffer);
+    r.setRenderTarget(prevTarget);
+    r.setClearAlpha(prevClear);
 
     const data = new Uint8ClampedArray(w * h * 4);
     const src = this.pixelBuffer;
@@ -440,8 +503,7 @@ export class Scene3D {
       const s = (h - 1 - y) * w * 4;
       data.set(src.subarray(s, s + w * 4), y * w * 4);
     }
-    // Clear colour with alpha 0 keeps premultiplied-free RGBA; make sure fully
-    // transparent pixels carry no colour so the downscale does not fringe.
+    // fully transparent pixels carry no colour, so the downscale does not fringe
     for (let i = 0; i < data.length; i += 4) {
       if (data[i + 3] === 0) { data[i] = 0; data[i + 1] = 0; data[i + 2] = 0; }
     }
@@ -452,6 +514,53 @@ export class Scene3D {
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
+
+/* --------------------------------------------------------- output pass */
+
+const OUTPUT_VERTEX = `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+}
+`;
+
+// The render is premultiplied (normal blending over a clear of 0): divide the
+// colour by alpha, tone map it like three.js would on screen (ACES, copied
+// from three's tonemapping_pars_fragment), encode sRGB, then lay it over the
+// backdrop. A transparent backdrop keeps straight alpha for the pipeline.
+const OUTPUT_FRAGMENT = `
+uniform sampler2D tSource;
+uniform vec3 backdrop;
+uniform float solid;
+uniform float aces;
+uniform float exposure;
+varying vec2 vUv;
+vec3 RRTAndODTFit(vec3 v) {
+  vec3 a = v * (v + 0.0245786) - 0.000090537;
+  vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
+  return a / b;
+}
+vec3 acesFilmic(vec3 color) {
+  const mat3 ACESInputMat = mat3(
+    vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
+  const mat3 ACESOutputMat = mat3(
+    vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
+  color *= exposure / 0.6;
+  color = ACESInputMat * color;
+  color = RRTAndODTFit(color);
+  color = ACESOutputMat * color;
+  return clamp(color, 0.0, 1.0);
+}
+void main() {
+  vec4 src = texture2D(tSource, vUv);
+  float a = clamp(src.a, 0.0, 1.0);
+  vec3 linear = a > 0.0 ? src.rgb / a : vec3(0.0);
+  vec3 mapped = aces > 0.5 ? acesFilmic(linear) : clamp(linear, 0.0, 1.0);
+  vec3 display = sRGBTransferOETF(vec4(mapped, 1.0)).rgb;
+  gl_FragColor = solid > 0.5 ? vec4(mix(backdrop, display, a), 1.0) : vec4(display, a);
+}
+`;
 
 /* ------------------------------------------------------------ PS1 mode */
 
