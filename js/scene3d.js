@@ -51,38 +51,102 @@ export const LIGHT_PRESETS = {
   },
 };
 
-function gradientEquirect(top, hor, bot, sun) {
-  const w = 64, h = 32;
-  const data = new Uint8Array(w * h * 4);
+/**
+ * The light preset's sky as an equirectangular texture: `top` overhead,
+ * `hor` at the horizon, `bot` below, and a soft sun above the horizon.
+ *
+ * Two details matter. A DataTexture is uploaded bottom row first (flipY is
+ * off), and equirect v = 1 is straight up, so the first row written is the
+ * ground. And the texture is marked sRGB, so the bytes must be sRGB: a
+ * THREE.Color holds linear values, which would be decoded a second time.
+ */
+const SKY_W = 64, SKY_H = 32;
+
+/**
+ * The sky's linear colour at equirect (u, v): u across, v down from the top
+ * (0 overhead, 1 straight down). Both the environment texture and the PS1
+ * sky light sample this, so the two modes are lit by the same sky.
+ */
+function skySampler(top, hor, bot, sun) {
   const cTop = new THREE.Color(top);
   const cHor = new THREE.Color(hor);
   const cBot = new THREE.Color(bot);
   const cSun = new THREE.Color(...sun);
+  return (u, v, out) => {
+    if (v < 0.5) out.copy(cTop).lerp(cHor, v / 0.5);
+    else out.copy(cHor).lerp(cBot, (v - 0.5) / 0.5);
+    // a soft sun blob at u=0.32, a little above the horizon (v=0.38)
+    const du = Math.min(Math.abs(u - 0.32), 1 - Math.abs(u - 0.32));
+    const dv = v - 0.38;
+    const d = Math.sqrt((du * 3.2) ** 2 + (dv * 2.2) ** 2);
+    const glow = Math.max(0, 1 - d * 2.2) ** 2;
+    return out.lerp(cSun, glow * 0.85);
+  };
+}
+
+/**
+ * The sky as an equirectangular texture. Two details matter. A DataTexture
+ * is uploaded bottom row first (flipY is off), and equirect v = 1 is straight
+ * up, so the first row written is the ground. And the texture is marked sRGB,
+ * so the bytes must be sRGB: a THREE.Color holds linear values, which would
+ * be decoded a second time.
+ */
+function gradientEquirect(sample) {
+  const data = new Uint8Array(SKY_W * SKY_H * 4);
   const tmp = new THREE.Color();
-  for (let y = 0; y < h; y++) {
-    const v = y / (h - 1); // 0 = top
-    for (let x = 0; x < w; x++) {
-      const u = x / (w - 1);
-      if (v < 0.5) tmp.copy(cTop).lerp(cHor, v / 0.5);
-      else tmp.copy(cHor).lerp(cBot, (v - 0.5) / 0.5);
-      // a soft sun blob at u=0.32, v=0.38
-      const du = Math.min(Math.abs(u - 0.32), 1 - Math.abs(u - 0.32));
-      const dv = v - 0.38;
-      const d = Math.sqrt((du * 3.2) ** 2 + (dv * 2.2) ** 2);
-      const glow = Math.max(0, 1 - d * 2.2) ** 2;
-      tmp.lerp(cSun, glow * 0.85);
-      const o = (y * w + x) * 4;
-      data[o] = Math.round(tmp.r * 255);
-      data[o + 1] = Math.round(tmp.g * 255);
-      data[o + 2] = Math.round(tmp.b * 255);
+  const out = { r: 0, g: 0, b: 0 };
+  for (let row = 0; row < SKY_H; row++) {
+    const v = 1 - row / (SKY_H - 1); // distance from the top: row 0 is the ground
+    for (let x = 0; x < SKY_W; x++) {
+      sample(x / (SKY_W - 1), v, tmp).getRGB(out, THREE.SRGBColorSpace);
+      const o = (row * SKY_W + x) * 4;
+      data[o] = Math.round(clamp(out.r, 0, 1) * 255);
+      data[o + 1] = Math.round(clamp(out.g, 0, 1) * 255);
+      data[o + 2] = Math.round(clamp(out.b, 0, 1) * 255);
       data[o + 3] = 255;
     }
   }
-  const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
+  const tex = new THREE.DataTexture(data, SKY_W, SKY_H, THREE.RGBAFormat);
   tex.mapping = THREE.EquirectangularReflectionMapping;
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
+}
+
+/**
+ * The sky projected onto 9 spherical harmonics (linear light), in the order
+ * and normalisation THREE.SphericalHarmonics3 uses, so the shader can call
+ * three's own shGetIrradianceAt. Direction for (u, v) follows three's
+ * equirect lookup: u = atan(z, x) / 2π + 0.5, v measured from +Y.
+ */
+function skyHarmonics(sample) {
+  const sh = new THREE.SphericalHarmonics3();
+  const basis = new Array(9).fill(0);
+  const dir = new THREE.Vector3();
+  const colour = new THREE.Color();
+  const n = 64, m = 32;
+  let total = 0;
+  for (let j = 0; j < m; j++) {
+    const theta = ((j + 0.5) / m) * Math.PI; // from +Y down
+    const solid = Math.sin(theta);           // dΩ ∝ sin θ
+    for (let i = 0; i < n; i++) {
+      const u = (i + 0.5) / n;
+      const phi = (u - 0.5) * 2 * Math.PI;
+      dir.set(Math.cos(phi) * Math.sin(theta), Math.cos(theta), Math.sin(phi) * Math.sin(theta));
+      sample(u, theta / Math.PI, colour);
+      THREE.SphericalHarmonics3.getBasisAt(dir, basis);
+      for (let k = 0; k < 9; k++) {
+        sh.coefficients[k].x += colour.r * basis[k] * solid;
+        sh.coefficients[k].y += colour.g * basis[k] * solid;
+        sh.coefficients[k].z += colour.b * basis[k] * solid;
+      }
+      total += solid;
+    }
+  }
+  // the sum of sin θ over the grid stands for 4π steradians
+  const norm = (4 * Math.PI) / total;
+  for (const c of sh.coefficients) c.multiplyScalar(norm);
+  return sh.coefficients;
 }
 
 export class Scene3D {
@@ -134,9 +198,7 @@ export class Scene3D {
       psxSnap: { value: PSX_DEFAULTS.snap },
       psxAffine: { value: PSX_DEFAULTS.affine },
       psxGrid: { value: new THREE.Vector2(PSX_DEFAULTS.res, PSX_DEFAULTS.res) },
-      psxSky: { value: new THREE.Color() },
-      psxHorizon: { value: new THREE.Color() },
-      psxGround: { value: new THREE.Color() },
+      psxSkySH: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) },
       psxFog: { value: PSX_DEFAULTS.fog },
       psxFogRange: { value: new THREE.Vector2(1, 4) },
       psxFogColor: { value: new THREE.Color() },
@@ -158,7 +220,9 @@ export class Scene3D {
     this.lightRig = [];
 
     if (this.envTexture) this.envTexture.dispose();
-    const tex = gradientEquirect(preset.env[0], preset.env[1], preset.env[2], preset.sun);
+    const sample = skySampler(preset.env[0], preset.env[1], preset.env[2], preset.sun);
+    this.skySH = skyHarmonics(sample);
+    const tex = gradientEquirect(sample);
     this.envTexture = this.pmrem.fromEquirectangular(tex).texture;
     tex.dispose();
     this.scene.environment = this.envTexture;
@@ -494,8 +558,10 @@ export class Scene3D {
     // the picked colour as it is written, in sRGB: #808080 must come back 128
     const bg = new THREE.Color(this.background.color).getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace);
     u.backdrop.value.set(bg.r, bg.g, bg.b);
-    // the PS1 had no tone mapping: its lit colours simply clip
-    u.aces.value = !this.psx.enabled && r.toneMapping === THREE.ACESFilmicToneMapping ? 1 : 0;
+    // PS1 mode keeps the tone curve too: the light presets push a white surface
+    // past 1.0, and clipping it would flatten its shading; the PS1 look comes
+    // from the geometry and the 15-bit dither, not from blown-out highlights
+    u.aces.value = r.toneMapping === THREE.ACESFilmicToneMapping ? 1 : 0;
     u.exposure.value = r.toneMappingExposure;
     r.setRenderTarget(this.outputTarget);
     r.render(pass.scene, pass.camera);
@@ -591,15 +657,19 @@ void main() {
 export const PSX_DEFAULTS = { snap: 1, affine: 1, fog: 0, res: 240 };
 
 // Diffuse light for a view-space normal, as three.js would compute it per
-// pixel: sky light from the preset's gradient plus direct light over PI.
+// pixel: the sky's irradiance plus direct light over PI. The sky is the light
+// preset's environment as 9 spherical-harmonic coefficients (computed on the
+// CPU from the same gradient, see skyHarmonics), which give the cosine-
+// weighted average over the hemisphere, as three.js's environment lighting
+// does. three.js lights only MeshStandardMaterial from the scene environment,
+// so `psxSkyOn` is 0 for the others (OBJ files load as Phong) to match.
 const PSX_LIGHT = `
 #include <lights_pars_begin>
-uniform vec3 psxSky;
-uniform vec3 psxHorizon;
-uniform vec3 psxGround;
+uniform vec3 psxSkySH[9];
+uniform float psxSkyOn;
 vec3 psxLight(vec3 n) {
-  float up = inverseTransformDirection(n, viewMatrix).y;
-  vec3 light = up >= 0.0 ? mix(psxHorizon, psxSky, up) : mix(psxHorizon, psxGround, -up);
+  vec3 worldNormal = inverseTransformDirection(n, viewMatrix);
+  vec3 light = psxSkyOn * max(shGetIrradianceAt(worldNormal, psxSkySH), vec3(0.0)) * RECIPROCAL_PI;
   #if NUM_DIR_LIGHTS > 0
     for (int i = 0; i < NUM_DIR_LIGHTS; i++) {
       light += saturate(dot(n, directionalLights[i].direction)) * directionalLights[i].color * RECIPROCAL_PI;
@@ -715,6 +785,7 @@ function makePsxMaterial(source, shared, geometry) {
       emissive: { value: new THREE.Color(0, 0, 0) },
       opacity: { value: 1 },
       alphaCut: { value: 0 },
+      psxSkyOn: { value: 1 },
       map: { value: null },
       mapTransform: { value: new THREE.Matrix3() },
     }]),
@@ -730,6 +801,7 @@ function makePsxMaterial(source, shared, geometry) {
   if (source.emissive) material.uniforms.emissive.value.copy(source.emissive).multiplyScalar(source.emissiveIntensity ?? 1);
   material.uniforms.opacity.value = source.opacity ?? 1;
   material.uniforms.alphaCut.value = source.alphaTest || 0;
+  material.uniforms.psxSkyOn.value = source.isMeshStandardMaterial && !source.envMap ? (source.envMapIntensity ?? 1) : 0;
   if (map) {
     // three.js turns USE_MAP on from `material.map`; the sampler is a uniform
     material.map = map;
@@ -798,12 +870,9 @@ Object.assign(Scene3D.prototype, {
     // the snap grid follows the render's aspect, so pixels stay square
     const aspect = this.size.w / Math.max(1, this.size.h);
     u.psxGrid.value.set(Math.round(this.psx.res * aspect), this.psx.res);
-    // sky light from the preset's environment gradient, which the PS1 material
-    // cannot sample; fog fades to the backdrop, or to black on a transparent one
-    const env = (LIGHT_PRESETS[this.lightPreset] || LIGHT_PRESETS.studio).env;
-    u.psxSky.value.set(env[0]);
-    u.psxHorizon.value.set(env[1]);
-    u.psxGround.value.set(env[2]);
+    // sky light as the preset's harmonics (set by setLighting); fog fades to the
+    // backdrop, or to black on a transparent one
+    if (this.skySH) this.skySH.forEach((c, k) => u.psxSkySH.value[k].copy(c));
     u.psxFogColor.value.set(this.background.mode === 'color' ? this.background.color : '#000000');
     if (!this.model || !swap) return;
     this.model.traverse((child) => {
