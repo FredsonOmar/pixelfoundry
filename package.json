@@ -19,6 +19,7 @@
     "test:export": "node tools/test-export-limits.mjs",
     "test:playback": "node tools/test-playback.mjs",
     "test:addon": "node test/run-addon-test.mjs",
+    "test:browser": "node test/run-browser-test.mjs",
     "pack": "node tools/pack-extension.mjs",
     "pack:install": "node tools/pack-extension.mjs --install",
     "test:extension": "node test/run-extension-test.mjs",

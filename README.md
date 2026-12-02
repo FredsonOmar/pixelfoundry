@@ -909,6 +909,8 @@ tools/test-variations.mjs   plan expansion, fixed palettes, limits, manifest
 tools/test-video.mjs        sample times, fps/frame caps, playback rate, pixel budget
 tools/test-i18n.mjs         dictionary parity, placeholders, DOM application, persistence
 tools/pack-extension.mjs    builds dist/pixelfoundry-VERSION.zip (own ZIP writer)
+test/run-browser-test.mjs   headless Chrome/Edge: capture colour, sky, PS1 mode, conversion worker
+test/find-browser.mjs       finds Chrome or Edge ($BROWSER overrides)
 test/addon-gui-path.py      drives the add-on operators the way the panel does
 test/extension-path.py      enables the installed extension and renders through it
 vendor/three/               three.js 0.169 + OrbitControls, GLTF/OBJ/STL loaders (MIT)
@@ -917,7 +919,7 @@ vendor/three/               three.js 0.169 + OrbitControls, GLTF/OBJ/STL loaders
 ## Test
 
 ```bash
-npm test               # everything below except Blender
+npm test               # everything below except Blender and the browser
 npm run test:images    # only the JPEG/BMP readers
 npm run test:filters   # only the filters, against naive reference code
 npm run test:parity    # only the command-line round-trip
@@ -935,6 +937,7 @@ npm run test:zip       # ZIP headers, CRC-32, central directory, caps
 npm run test:variations # variation plans and manifest
 npm run test:video     # video sampling plan and budgets
 npm run test:i18n      # dictionary and DOM translation
+npm run test:browser   # WebGL capture, 3D sky, PS1 mode, worker (needs Chrome or Edge, Node 22+)
 npm run test:addon     # drives the Blender add-on (needs Blender 4.2+)
 npm run pack:install   # builds + installs the extension zip
 npm run test:extension # enables the installed extension and renders with it
@@ -975,6 +978,13 @@ Two things are checked, and both fail loudly:
 6. `npm run test:addon` registers the add-on inside Blender, loads the fox, runs
    *all clips*, *single clip*, *turntable* and *convert*, and asserts the reports,
    the sheet files, the per-clip atlas files and the panel defaults.
+7. `npm run test:browser` starts the dev server and a headless Chrome or Edge and
+   checks what Node cannot: a 3D capture returns a backdrop colour and a texel exactly
+   as three.js shows them on screen; the sky lights models from above; PS1 mode renders
+   at 240 lines, keeps the brightness, changes the picture with vertex snap and with
+   affine mapping each on their own, and restores the normal render exactly when
+   turned off; and the app keeps one conversion worker across edits. Each check was
+   confirmed to fail when its bug is put back.
 
 Test fixtures (`test/fixtures/*.png`) come from Lorem Picsum (Unsplash licence) plus a
 procedurally drawn sprite; the sample image in `assets/` is generated, so everything in

@@ -601,6 +601,9 @@ void main() {
 // colour by alpha, tone map it like three.js would on screen (ACES, copied
 // from three's tonemapping_pars_fragment), encode sRGB, then lay it over the
 // backdrop. A transparent backdrop keeps straight alpha for the pipeline.
+// The curve covers the whole frame, so a material's own `toneMapped: false`
+// is not honoured here; none of the bundled loaders sets it (glTF unlit
+// materials keep tone mapping on), so loaded models look as they do on screen.
 const OUTPUT_FRAGMENT = `
 uniform sampler2D tSource;
 uniform vec3 backdrop;
