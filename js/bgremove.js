@@ -19,13 +19,216 @@ function sampleBorder(img) {
   return n ? [r / n, g / n, b / n, n] : [0, 0, 0, 0];
 }
 
-/** Flood fill from the border through colours close to the border colour. */
+/**
+ * Flood fill from the border through the backdrop. A backdrop that changes
+ * colour (a studio gradient, a wall and a floor) is followed by a model built
+ * from the border; when that model does not explain where the fill stops, as
+ * in a photo, the key falls back to one flat colour, the border average.
+ */
 export function quickKey(img, opts = {}) {
   const tolerance = opts.tolerance ?? 0.12;
   const { w, h, data } = img;
-  const [br, bg, bb, n] = sampleBorder(img);
   const out = new Uint8ClampedArray(data);
-  if (!n) return { w, h, data: out };
+  const mask = backdropMask(img, tolerance) || flatBackdropMask(img, tolerance);
+  if (mask) applyMask(out, w, h, mask, opts);
+  return { w, h, data: out };
+}
+
+// Share of the fill's boundary that may stop inside smooth colour (where only
+// the model said no) before the backdrop model is distrusted. Keyed backdrops
+// stop at outlines (measured 0 to 0.33 on synthetic scenes); photos and radial
+// vignettes stop in open colour (0.76 and above).
+const SOFT_STOP_MAX = 0.5;
+const RUN_DRIFT = 0.25;     // how fast a border run's reference follows it
+const FILL_DRIFT = 0.1;     // how fast the fill's reference follows its path
+const MODEL_SLACK = 1.5;    // model distance allowed, in tolerances
+const BACKDROP_SHARE = 0.25; // border share that makes a run backdrop on its own
+
+/**
+ * 1. Walk the border as one loop and cut it into runs where the colour jumps
+ *    by more than the tolerance: a smooth gradient stays one run, a subject
+ *    touching the edge becomes its own run, fenced by its outline.
+ * 2. Backdrop runs: the longest run that reaches a corner, runs covering a
+ *    quarter of the border, and corner runs that share one colour and together
+ *    cover a quarter (a backdrop cut in pieces by a subject).
+ * 3. Bridge the other runs by interpolating along the loop, and spread the
+ *    border over the frame with a Coons patch, which reproduces linear
+ *    gradients and a wall/floor split.
+ * 4. The fill takes a pixel when it continues smoothly from its neighbour
+ *    (through a slowly drifting reference) and sits close to the model.
+ * Returns null when the result is not trustworthy.
+ */
+function backdropMask(img, tolerance) {
+  const { w, h, data } = img;
+  const n = w * h;
+  const tol2 = tolerance * tolerance;
+  const lin = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    lin[i * 3] = SRGB_TO_LINEAR[data[i * 4]];
+    lin[i * 3 + 1] = SRGB_TO_LINEAR[data[i * 4 + 1]];
+    lin[i * 3 + 2] = SRGB_TO_LINEAR[data[i * 4 + 2]];
+  }
+  const see = (i) => data[i * 4 + 3] < 8;
+  const dist2 = (a, b) => {
+    const r = lin[a * 3] - lin[b * 3], g = lin[a * 3 + 1] - lin[b * 3 + 1], bl = lin[a * 3 + 2] - lin[b * 3 + 2];
+    return r * r + g * g + bl * bl;
+  };
+  const distTo = (i, arr, o) => {
+    const r = lin[i * 3] - arr[o], g = lin[i * 3 + 1] - arr[o + 1], b = lin[i * 3 + 2] - arr[o + 2];
+    return r * r + g * g + b * b;
+  };
+
+  // the border as a loop: top left->right, right down, bottom right->left, left up
+  const loop = [];
+  for (let x = 0; x < w; x++) loop.push(x);
+  for (let y = 1; y < h; y++) loop.push(y * w + w - 1);
+  if (h > 1) for (let x = w - 2; x >= 0; x--) loop.push((h - 1) * w + x);
+  if (w > 1) for (let y = h - 2; y > 0; y--) loop.push(y * w);
+  const L = loop.length;
+  const corners = new Set([0, w - 1, n - 1, (h - 1) * w]);
+
+  const runOf = new Int32Array(L).fill(-1);
+  const runs = [];
+  let cur = null;
+  for (let k = 0; k < L; k++) {
+    const i = loop[k];
+    if (see(i)) { cur = null; continue; }
+    if (!cur || distTo(i, cur.ref, 0) > tol2) {
+      cur = { id: runs.length, len: 0, corner: false, ref: lin.slice(i * 3, i * 3 + 3), sum: [0, 0, 0] };
+      runs.push(cur);
+    }
+    cur.len++;
+    if (corners.has(i)) cur.corner = true;
+    for (let c = 0; c < 3; c++) {
+      cur.sum[c] += lin[i * 3 + c];
+      cur.ref[c] += (lin[i * 3 + c] - cur.ref[c]) * RUN_DRIFT;
+    }
+    runOf[k] = cur.id;
+  }
+  if (!runs.length) return null;
+  // the loop closes: join the last run into the first when they meet smoothly
+  if (runs.length > 1 && runOf[0] >= 0 && runOf[L - 1] >= 0) {
+    const first = runs[runOf[0]], last = runs[runOf[L - 1]];
+    if (first !== last && dist2(loop[0], loop[L - 1]) <= tol2) {
+      first.len += last.len;
+      first.corner = first.corner || last.corner;
+      for (let c = 0; c < 3; c++) first.sum[c] += last.sum[c];
+      for (let k = 0; k < L; k++) if (runOf[k] === last.id) runOf[k] = first.id;
+      last.len = 0;
+    }
+  }
+  const live = runs.filter((r) => r.len > 0);
+  const longest = live.reduce((m, r) => (r.corner ? Math.max(m, r.len) : m), 0);
+  const isBack = new Uint8Array(runs.length);
+  for (const r of live) {
+    if ((r.corner && r.len === longest) || r.len >= BACKDROP_SHARE * L) isBack[r.id] = 1;
+  }
+  const mean = (r) => r.sum.map((v) => v / r.len);
+  const meanDist2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+  for (const r of live) {
+    if (isBack[r.id] || !r.corner) continue;
+    const m = mean(r);
+    const group = live.filter((o) => o.corner && meanDist2(mean(o), m) <= tol2);
+    if (group.length > 1 && group.reduce((s, o) => s + o.len, 0) >= BACKDROP_SHARE * L) {
+      for (const o of group) isBack[o.id] = 1;
+    }
+  }
+
+  // border colours in sRGB, the gaps between backdrop runs bridged along the loop
+  const known = [];
+  for (let k = 0; k < L; k++) if (runOf[k] >= 0 && isBack[runOf[k]]) known.push(k);
+  if (!known.length) return null;
+  const border = new Float32Array(L * 3);
+  for (const k of known) for (let c = 0; c < 3; c++) border[k * 3 + c] = data[loop[k] * 4 + c];
+  for (let j = 0; j < known.length; j++) {
+    const a = known[j], b = known[(j + 1) % known.length];
+    const gap = (b - a + L) % L || L;
+    for (let s = 1; s < gap; s++) {
+      const k = (a + s) % L, t = s / gap;
+      for (let c = 0; c < 3; c++) border[k * 3 + c] = border[a * 3 + c] + (border[b * 3 + c] - border[a * 3 + c]) * t;
+    }
+  }
+
+  // Coons patch over the border, stored in linear light
+  const at = new Int32Array(n);
+  loop.forEach((i, k) => { at[i] = k; });
+  const side = (x, y, c) => border[at[y * w + x] * 3 + c];
+  const toLinear = (v) => {
+    const k = clamp(v, 0, 255), f = Math.floor(k);
+    return f >= 255 ? SRGB_TO_LINEAR[255] : SRGB_TO_LINEAR[f] + (SRGB_TO_LINEAR[f + 1] - SRGB_TO_LINEAR[f]) * (k - f);
+  };
+  const model = new Float32Array(n * 3);
+  for (let y = 0; y < h; y++) {
+    const v = h > 1 ? y / (h - 1) : 0;
+    for (let x = 0; x < w; x++) {
+      const u = w > 1 ? x / (w - 1) : 0;
+      for (let c = 0; c < 3; c++) {
+        const p = (1 - v) * side(x, 0, c) + v * side(x, h - 1, c) + (1 - u) * side(0, y, c) + u * side(w - 1, y, c)
+          - ((1 - u) * (1 - v) * side(0, 0, c) + u * (1 - v) * side(w - 1, 0, c)
+            + (1 - u) * v * side(0, h - 1, c) + u * v * side(w - 1, h - 1, c));
+        model[(y * w + x) * 3 + c] = toLinear(p);
+      }
+    }
+  }
+  const modelTol2 = tol2 * MODEL_SLACK * MODEL_SLACK;
+
+  const mask = new Uint8Array(n); // 1 = background
+  const ref = new Float32Array(n * 3);
+  const hasRef = new Uint8Array(n);
+  const queue = [];
+  for (let k = 0; k < L; k++) {
+    const i = loop[k];
+    if (mask[i]) continue;
+    if (see(i)) { mask[i] = 1; queue.push(i); continue; }
+    if (!isBack[runOf[k]]) continue;
+    mask[i] = 1; hasRef[i] = 1;
+    ref.set(lin.subarray(i * 3, i * 3 + 3), i * 3);
+    queue.push(i);
+  }
+  const push = (from, i) => {
+    if (mask[i]) return;
+    if (see(i)) {
+      // see-through pixels pass the reference on
+      mask[i] = 1;
+      if (hasRef[from]) { hasRef[i] = 1; ref.copyWithin(i * 3, from * 3, from * 3 + 3); }
+      queue.push(i);
+      return;
+    }
+    if (!hasRef[from]) return;
+    if (distTo(i, ref, from * 3) > tol2 || distTo(i, model, i * 3) > modelTol2) return;
+    mask[i] = 1; hasRef[i] = 1;
+    for (let c = 0; c < 3; c++) ref[i * 3 + c] = ref[from * 3 + c] + (lin[i * 3 + c] - ref[from * 3 + c]) * FILL_DRIFT;
+    queue.push(i);
+  };
+  for (let q = 0; q < queue.length; q++) {
+    const i = queue[q];
+    const x = i % w;
+    if (x > 0) push(i, i - 1);
+    if (x < w - 1) push(i, i + 1);
+    if (i >= w) push(i, i - w);
+    if (i + w < n) push(i, i + w);
+  }
+
+  // where did the fill stop: at an outline (a colour jump) or in smooth colour?
+  let hard = 0, soft = 0;
+  const edge = (i, j) => { if (!mask[j]) { if (dist2(i, j) > tol2) hard++; else soft++; } };
+  for (let i = 0; i < n; i++) {
+    if (!mask[i] || see(i)) continue;
+    const x = i % w;
+    if (x > 0) edge(i, i - 1);
+    if (x < w - 1) edge(i, i + 1);
+    if (i >= w) edge(i, i - w);
+    if (i + w < n) edge(i, i + w);
+  }
+  if (soft > SOFT_STOP_MAX * (hard + soft)) return null;
+  return mask;
+}
+
+/** Flood fill through colours close to the border average. */
+function flatBackdropMask(img, tolerance) {
+  const { w, h, data } = img;
+  const [br, bg, bb, n] = sampleBorder(img);
+  if (!n) return null;
   const mask = new Uint8Array(w * h); // 1 = background
   const queue = [];
   const tol2 = tolerance * tolerance;
@@ -51,8 +254,7 @@ export function quickKey(img, opts = {}) {
     if (y > 0) push(x, y - 1);
     if (y < h - 1) push(x, y + 1);
   }
-  applyMask(out, w, h, mask, opts);
-  return { w, h, data: out };
+  return mask;
 }
 
 /** Key one explicit colour anywhere in the frame. */
