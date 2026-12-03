@@ -48,7 +48,7 @@ async function startServer() {
 
 async function startBrowser() {
   const proc = spawn(browser, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
-    '--no-first-run', '--no-default-browser-check', '--window-size=1280,800', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    '--no-first-run', '--autoplay-policy=no-user-gesture-required', '--no-default-browser-check', '--window-size=1280,800', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   children.push(proc);
   // Chromium prints the DevTools endpoint on stderr
   const endpoint = await new Promise((resolve, reject) => {
@@ -95,6 +95,7 @@ async function connect(url) {
 }
 
 const failures = [];
+let audioFormats = '';
 const check = (ok, message) => { if (!ok) failures.push(message); };
 
 try {
@@ -208,6 +209,84 @@ try {
   check(app.mode === 'worker', `app: converting on "${app.mode}", expected the worker`);
   check(app.made === 1 && app.ended === 0, `app: ${app.made} worker(s) made, ${app.ended} terminated over 6 spaced edits`);
 
+  // 5. The audio dialog takes a video's soundtrack: record a short WebM (and
+  //    an MP4 where this browser can write one) with a 440 Hz tone, open it
+  //    through the Audio… button, play the result and download the WAV.
+  const audio = await page.evaluate(`(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const record = async (type) => {
+      if (!MediaRecorder.isTypeSupported(type)) return null;
+      const ctx = new AudioContext();
+      const osc = ctx.createOscillator(); osc.frequency.value = 440;
+      const gain = ctx.createGain(); gain.gain.value = 0.5;
+      const dest = ctx.createMediaStreamDestination();
+      osc.connect(gain).connect(dest); osc.start();
+      const canvas = document.createElement('canvas'); canvas.width = 64; canvas.height = 64;
+      const g = canvas.getContext('2d');
+      const video = canvas.captureStream(15);
+      const timer = setInterval(() => { g.fillStyle = '#' + Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0'); g.fillRect(0, 0, 64, 64); }, 60);
+      const rec = new MediaRecorder(new MediaStream([...video.getVideoTracks(), ...dest.stream.getAudioTracks()]), { mimeType: type });
+      const parts = [];
+      rec.ondataavailable = (e) => parts.push(e.data);
+      const done = new Promise((r) => { rec.onstop = r; });
+      rec.start(); await sleep(1500); rec.stop(); await done;
+      clearInterval(timer); osc.stop(); ctx.close();
+      return new Blob(parts, { type: type.split(';')[0] });
+    };
+    const { decodeWav } = await import('./js/audio.js');
+    const { t } = await import('./js/i18n.js');
+    const notices = () => document.querySelector('#app-notice')?.textContent.trim() || '';
+    // headless Chrome's first recording in a page comes back empty: warm up
+    await record('video/webm;codecs=vp8,opus');
+    const results = {};
+    for (const [ext, type] of [['webm', 'video/webm;codecs=vp8,opus'], ['mp4', 'video/mp4']]) {
+      const blob = await record(type);
+      if (!blob) { results[ext] = { skipped: true }; continue; }
+      let saved = null;
+      const click = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () { if (this.download) saved = { url: this.href, name: this.download }; else click.call(this); };
+      const input = document.querySelector('#audio-input');
+      const dt = new DataTransfer(); dt.items.add(new File([blob], 'clip.' + ext, { type: blob.type }));
+      input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true }));
+      let info = null;
+      for (let i = 0; i < 100 && !(info = document.querySelector('#modal:not([hidden]) #au-file')?.textContent); i++) await sleep(50);
+      const notice = notices();
+      const buttons = () => [...document.querySelectorAll('#modal button')];
+      const find = (label) => buttons().find((b) => b.textContent.trim() === t(label));
+      find('Play result')?.click();
+      let playing = false;
+      for (let i = 0; i < 60 && !(playing = !!find('Stop')); i++) await sleep(50);
+      find('Stop')?.click();
+      find('Download WAV')?.click();
+      for (let i = 0; i < 100 && !saved; i++) await sleep(50);
+      HTMLAnchorElement.prototype.click = click;
+      let wav = null;
+      if (saved) {
+        const w = decodeWav(new Uint8Array(await (await fetch(saved.url)).arrayBuffer()));
+        const ch = w.channels[0];
+        let peak = 0;
+        const mid = ch.subarray(Math.floor(ch.length * 0.3), Math.floor(ch.length * 0.7));
+        for (let i = 1; i < mid.length; i++) { peak = Math.max(peak, Math.abs(mid[i])); }
+        wav = { seconds: ch.length / w.sampleRate, peak, name: saved.name };
+      }
+      find('Close')?.click();
+      await sleep(100);
+      results[ext] = { info, playing, wav, open: !document.querySelector('#modal').hidden, notice, size: blob.size, type: blob.type };
+    }
+    return results;
+  })()`);
+  for (const [ext, r] of Object.entries(audio)) {
+    if (r.skipped) { if (ext === 'webm') check(false, 'audio: this browser cannot record WebM'); continue; }
+    check(/clip\.\w+ · 1\.\d+ s/.test(r.info || ''), `audio ${ext}: dialog showed "${r.info}", notice "${r.notice}" (blob ${r.size} B ${r.type})`);
+    check(r.playing, `audio ${ext}: Play result never started`);
+    check(r.wav && r.wav.seconds > 1.2 && r.wav.seconds < 2, `audio ${ext}: WAV lasts ${r.wav?.seconds}`);
+    // the stored settings may crush or mute it a little, but the tone survives
+    check(r.wav && r.wav.peak > 0.05, `audio ${ext}: WAV peak ${r.wav?.peak}`);
+    check(r.wav && r.wav.name === 'clip-pixelfoundry.wav', `audio ${ext}: saved as ${r.wav?.name}`);
+    check(!r.open, `audio ${ext}: dialog did not close`);
+  }
+  audioFormats = Object.entries(audio).filter(([, r]) => !r.skipped).map(([ext]) => ext).join('+');
+
   check(page.logs.length === 0, `console errors: ${page.logs.join(' | ')}`);
   page.ws.close();
 } catch (error) {
@@ -219,5 +298,5 @@ if (failures.length) {
   for (const line of failures) console.error('  ' + line);
   process.exit(1);
 }
-console.log(`browser: capture colour, sky direction, PS1 mode and the conversion worker verified (${path.basename(browser)})`);
+console.log(`browser: capture colour, sky direction, PS1 mode, the conversion worker and the audio dialog on ${audioFormats} verified (${path.basename(browser)})`);
 process.exit(0);
