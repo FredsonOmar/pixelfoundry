@@ -802,10 +802,11 @@ along the top and left edge). It now clamps each sample, like every other filter
   Here background removal is a colour-key cutout (border flood fill with tolerance, edge
   shrink/grow, feather), which is excellent for renders and sprites on flat backdrops and
   poor for busy photographic backgrounds. The fill follows a backdrop that changes colour:
-  it reads the border as runs of colour, bridges the parts hidden by a subject, spreads
-  those colours over the frame with a Coons patch (so a studio gradient or a wall/floor
-  split is reproduced) and stops at outlines. When the fill would mostly stop in smooth
-  colour rather than at an outline — a photo, a radial vignette — it falls back to the
+  it reads the border as runs of colour, groups them by colour, bridges the parts hidden
+  by a subject, spreads each group over the frame with a Coons patch (so a studio
+  gradient or a wall and a floor are reproduced) and stops at outlines. A radial
+  vignette gets a curved fit to the border instead. When the fill would mostly stop in
+  smooth colour rather than at an outline, as in a photo, it falls back to the
   single-colour key instead of cutting a ragged hole. `js/bgremove.js` is the place to drop in an
   ONNX matte model if you want one — the rest of the pipeline does not care.
 - **No GPU acceleration and no macOS/Windows packaging**, and no export back to a 3D
@@ -894,7 +895,7 @@ tools/image.mjs             sniffs the format and picks a decoder
 tools/test-pipeline.mjs     smoke test: renders fixtures through several presets into test/out
 tools/test-cli-parity.mjs   preview vs the printed command, pixel for pixel, per style and preset
 tools/test-scale.mjs        contrast downscale, pixel-grid detection (offset, no grid), border strays
-tools/test-bgremove.mjs     quick key on gradients and wall/floor backdrops, photos untouched, edge strays
+tools/test-bgremove.mjs     quick key on gradients, wall/floor and vignettes, photos untouched, edge strays
 tools/test-serve.mjs        dev server: bad escapes, paths outside the project
 tools/test-dither.mjs       shipped blue noise, memoised matching, 15-bit colour vs the PS1 rule
 tools/test-audio.mjs        WAV read/write, bit depth and rate, radio band/noise/fading, CLI --audio

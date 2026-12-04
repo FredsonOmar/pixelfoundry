@@ -21,28 +21,37 @@ function sampleBorder(img) {
 
 /**
  * Flood fill from the border through the backdrop. A backdrop that changes
- * colour (a studio gradient, a wall and a floor) is followed by a model built
- * from the border; when that model does not explain where the fill stops, as
- * in a photo, the key falls back to one flat colour, the border average.
+ * colour — a studio gradient, a wall and a floor, a vignette — is followed by
+ * a model built from the border; when that model does not explain where the
+ * fill stops, the key falls back to one flat colour, the border average.
  */
 export function quickKey(img, opts = {}) {
   const tolerance = opts.tolerance ?? 0.12;
-  const { w, h, data } = img;
-  const out = new Uint8ClampedArray(data);
-  const mask = backdropMask(img, tolerance) || flatBackdropMask(img, tolerance);
-  if (mask) applyMask(out, w, h, mask, opts);
-  return { w, h, data: out };
+  const out = new Uint8ClampedArray(img.data);
+  const straight = keyBackdrop(img, tolerance, false);
+  let best = straight && straight.soft <= SOFT_STOP_MAX ? straight : null;
+  if (!best) {
+    // a radial falloff is curved, not straight: try the quadratic model
+    const curved = keyBackdrop(img, tolerance, true);
+    if (curved && curved.soft <= SOFT_STOP_MAX) best = curved;
+  }
+  const mask = best ? best.mask : flatBackdropMask(img, tolerance);
+  if (mask) applyMask(out, img.w, img.h, mask, opts);
+  return { w: img.w, h: img.h, data: out };
 }
 
-// Share of the fill's boundary that may stop inside smooth colour (where only
-// the model said no) before the backdrop model is distrusted. Keyed backdrops
-// stop at outlines (measured 0 to 0.33 on synthetic scenes); photos and radial
-// vignettes stop in open colour (0.76 and above).
+// Share of the fill's boundary that may stop inside open colour (where only
+// the model said no) before the model is distrusted. Keyed backdrops stop at
+// outlines (0 to 0.33 on the synthetic scenes); a flat-key case stops in open
+// colour everywhere. Past this share the key falls back to the border average.
 const SOFT_STOP_MAX = 0.5;
-const RUN_DRIFT = 0.25;     // how fast a border run's reference follows it
-const FILL_DRIFT = 0.1;     // how fast the fill's reference follows its path
-const MODEL_SLACK = 1.5;    // model distance allowed, in tolerances
+const RUN_DRIFT = 0.25;      // how fast a border run's reference follows it
+const FILL_DRIFT = 0.1;      // how fast the fill's reference follows its path
+const MODEL_SLACK = 1.5;     // Coons distance allowed, in tolerances
+const CURVE_SLACK = 4;       // quadratic distance allowed, in tolerances
 const BACKDROP_SHARE = 0.25; // border share that makes a run backdrop on its own
+const MAX_GROUPS = 4;        // colour groups of backdrop runs kept apart
+const CURVE_GAIN = 3;        // how much better a curved fit must be than a plane
 
 /**
  * 1. Walk the border as one loop and cut it into runs where the colour jumps
@@ -51,14 +60,15 @@ const BACKDROP_SHARE = 0.25; // border share that makes a run backdrop on its ow
  * 2. Backdrop runs: the longest run that reaches a corner, runs covering a
  *    quarter of the border, and corner runs that share one colour and together
  *    cover a quarter (a backdrop cut in pieces by a subject).
- * 3. Bridge the other runs by interpolating along the loop, and spread the
- *    border over the frame with a Coons patch, which reproduces linear
- *    gradients and a wall/floor split.
+ * 3. Group the runs by colour. Each group gets a Coons patch over the border
+ *    with its gaps bridged along the loop, so a wall and a floor are modelled
+ *    apart and each one is exact in its own region. With `quadratic`, add a
+ *    quadratic fit to the border for a radial falloff.
  * 4. The fill takes a pixel when it continues smoothly from its neighbour
- *    (through a slowly drifting reference) and sits close to the model.
- * Returns null when the result is not trustworthy.
+ *    (through a slowly drifting reference) and sits close to one of the models.
+ * Returns null when there is nothing to key.
  */
-function backdropMask(img, tolerance) {
+function keyBackdrop(img, tolerance, quadratic) {
   const { w, h, data } = img;
   const n = w * h;
   const tol2 = tolerance * tolerance;
@@ -70,12 +80,12 @@ function backdropMask(img, tolerance) {
   }
   const see = (i) => data[i * 4 + 3] < 8;
   const dist2 = (a, b) => {
-    const r = lin[a * 3] - lin[b * 3], g = lin[a * 3 + 1] - lin[b * 3 + 1], bl = lin[a * 3 + 2] - lin[b * 3 + 2];
-    return r * r + g * g + bl * bl;
+    const dr = lin[a * 3] - lin[b * 3], dg = lin[a * 3 + 1] - lin[b * 3 + 1], db = lin[a * 3 + 2] - lin[b * 3 + 2];
+    return dr * dr + dg * dg + db * db;
   };
   const distTo = (i, arr, o) => {
-    const r = lin[i * 3] - arr[o], g = lin[i * 3 + 1] - arr[o + 1], b = lin[i * 3 + 2] - arr[o + 2];
-    return r * r + g * g + b * b;
+    const dr = lin[i * 3] - arr[o], dg = lin[i * 3 + 1] - arr[o + 1], db = lin[i * 3 + 2] - arr[o + 2];
+    return dr * dr + dg * dg + db * db;
   };
 
   // the border as a loop: top left->right, right down, bottom right->left, left up
@@ -105,7 +115,6 @@ function backdropMask(img, tolerance) {
     }
     runOf[k] = cur.id;
   }
-  if (!runs.length) return null;
   // the loop closes: join the last run into the first when they meet smoothly
   if (runs.length > 1 && runOf[0] >= 0 && runOf[L - 1] >= 0) {
     const first = runs[runOf[0]], last = runs[runOf[L - 1]];
@@ -118,6 +127,7 @@ function backdropMask(img, tolerance) {
     }
   }
   const live = runs.filter((r) => r.len > 0);
+  if (!live.length) return null;
   const longest = live.reduce((m, r) => (r.corner ? Math.max(m, r.len) : m), 0);
   const isBack = new Uint8Array(runs.length);
   for (const r of live) {
@@ -133,44 +143,141 @@ function backdropMask(img, tolerance) {
       for (const o of group) isBack[o.id] = 1;
     }
   }
-
-  // border colours in sRGB, the gaps between backdrop runs bridged along the loop
   const known = [];
   for (let k = 0; k < L; k++) if (runOf[k] >= 0 && isBack[runOf[k]]) known.push(k);
   if (!known.length) return null;
-  const border = new Float32Array(L * 3);
-  for (const k of known) for (let c = 0; c < 3; c++) border[k * 3 + c] = data[loop[k] * 4 + c];
-  for (let j = 0; j < known.length; j++) {
-    const a = known[j], b = known[(j + 1) % known.length];
-    const gap = (b - a + L) % L || L;
-    for (let s = 1; s < gap; s++) {
-      const k = (a + s) % L, t = s / gap;
-      for (let c = 0; c < 3; c++) border[k * 3 + c] = border[a * 3 + c] + (border[b * 3 + c] - border[a * 3 + c]) * t;
+
+  // colour groups of the backdrop runs, single linkage on their means
+  const groups = [];
+  for (const r of live) {
+    if (!isBack[r.id]) continue;
+    const m = mean(r);
+    const g = groups.find((o) => meanDist2(o.mean, m) <= tol2);
+    if (g) g.runs.push(r.id);
+    else groups.push({ mean: m, runs: [r.id] });
+  }
+  if (groups.length > MAX_GROUPS) {
+    // keep the groups that cover the most border; the rest join their nearest
+    const weight = (g) => g.runs.reduce((s, id) => s + runs[id].len, 0);
+    const kept = groups.slice().sort((a, b) => weight(b) - weight(a)).slice(0, MAX_GROUPS);
+    const dropped = groups.filter((g) => !kept.includes(g));
+    for (const g of dropped) {
+      let best = kept[0], bestD = Infinity;
+      for (const o of kept) { const d = meanDist2(o.mean, g.mean); if (d < bestD) { bestD = d; best = o; } }
+      best.runs.push(...g.runs);
+    }
+    groups.length = 0;
+    groups.push(...kept);
+  }
+  for (const g of groups) {
+    // border colours in sRGB with the gaps between this group's runs bridged
+    g.border = new Float32Array(L * 3);
+    const own = [];
+    for (let k = 0; k < L; k++) if (runOf[k] >= 0 && g.runs.includes(runOf[k])) own.push(k);
+    for (const k of own) for (let c = 0; c < 3; c++) g.border[k * 3 + c] = data[loop[k] * 4 + c];
+    for (let j = 0; j < own.length; j++) {
+      const a = own[j], b = own[(j + 1) % own.length];
+      const gap = (b - a + L) % L || L;
+      for (let s = 1; s < gap; s++) {
+        const k = (a + s) % L, t = s / gap;
+        for (let c = 0; c < 3; c++) g.border[k * 3 + c] = g.border[a * 3 + c] + (g.border[b * 3 + c] - g.border[a * 3 + c]) * t;
+      }
     }
   }
 
-  // Coons patch over the border, stored in linear light
   const at = new Int32Array(n);
   loop.forEach((i, k) => { at[i] = k; });
-  const side = (x, y, c) => border[at[y * w + x] * 3 + c];
   const toLinear = (v) => {
     const k = clamp(v, 0, 255), f = Math.floor(k);
     return f >= 255 ? SRGB_TO_LINEAR[255] : SRGB_TO_LINEAR[f] + (SRGB_TO_LINEAR[f + 1] - SRGB_TO_LINEAR[f]) * (k - f);
   };
-  const model = new Float32Array(n * 3);
-  for (let y = 0; y < h; y++) {
-    const v = h > 1 ? y / (h - 1) : 0;
-    for (let x = 0; x < w; x++) {
-      const u = w > 1 ? x / (w - 1) : 0;
-      for (let c = 0; c < 3; c++) {
-        const p = (1 - v) * side(x, 0, c) + v * side(x, h - 1, c) + (1 - u) * side(0, y, c) + u * side(w - 1, y, c)
-          - ((1 - u) * (1 - v) * side(0, 0, c) + u * (1 - v) * side(w - 1, 0, c)
-            + (1 - u) * v * side(0, h - 1, c) + u * v * side(w - 1, h - 1, c));
-        model[(y * w + x) * 3 + c] = toLinear(p);
+  // Coons patch of one group at (x, y): the four border values there, minus
+  // the bilinear correction of the corners. Linear gradients and a wall/floor
+  // split come out exact; sRGB values are interpolated, then made linear.
+  const coons = (g, x, y, c) => {
+    const B = g.border;
+    const t = B[at[x] * 3 + c], b = B[at[(h - 1) * w + x] * 3 + c];
+    const l = B[at[y * w] * 3 + c], r = B[at[y * w + w - 1] * 3 + c];
+    const c00 = B[at[0] * 3 + c], c10 = B[at[w - 1] * 3 + c], c01 = B[at[(h - 1) * w] * 3 + c], c11 = B[at[n - 1] * 3 + c];
+    const u = w > 1 ? x / (w - 1) : 0, v = h > 1 ? y / (h - 1) : 0;
+    return toLinear((1 - v) * t + v * b + (1 - u) * l + u * r
+      - ((1 - u) * (1 - v) * c00 + u * (1 - v) * c10 + (1 - u) * v * c01 + u * v * c11));
+  };
+  const modelTol2 = tol2 * MODEL_SLACK * MODEL_SLACK;
+
+  let poly = null;
+  if (quadratic) {
+    // least squares fit over the backdrop border, per channel, in linear
+    // light, on coordinates normalised to [-1, 1]; a radial falloff needs the
+    // curved terms, so the plane is fitted too and the curve must beat it
+    const nx = (i) => (w > 1 ? (i % w) / (w - 1) : 0) * 2 - 1;
+    const ny = (i) => (h > 1 ? ((i / w) | 0) / (h - 1) : 0) * 2 - 1;
+    const fit = (terms) => {
+      const T = terms.length;
+      const M = new Float64Array(T * T), rhs = new Float64Array(T * 3);
+      for (const k of known) {
+        const i = loop[k];
+        const b = terms.map((t) => t(nx(i), ny(i)));
+        for (let r = 0; r < T; r++) {
+          for (let c = 0; c < T; c++) M[r * T + c] += b[r] * b[c];
+          for (let ch = 0; ch < 3; ch++) rhs[r * 3 + ch] += b[r] * lin[i * 3 + ch];
+        }
       }
+      for (let r = 0; r < T; r++) M[r * T + r] += 1e-6; // a border with no spread still solves
+      for (let col = 0; col < T; col++) {
+        let pivot = col;
+        for (let r = col + 1; r < T; r++) if (Math.abs(M[r * T + col]) > Math.abs(M[pivot * T + col])) pivot = r;
+        if (Math.abs(M[pivot * T + col]) < 1e-12) return null;
+        if (pivot !== col) {
+          for (let c = 0; c < T; c++) { const t = M[col * T + c]; M[col * T + c] = M[pivot * T + c]; M[pivot * T + c] = t; }
+          for (let ch = 0; ch < 3; ch++) { const t = rhs[col * 3 + ch]; rhs[col * 3 + ch] = rhs[pivot * 3 + ch]; rhs[pivot * 3 + ch] = t; }
+        }
+        for (let r = 0; r < T; r++) {
+          if (r === col) continue;
+          const f = M[r * T + col] / M[col * T + col];
+          if (!f) continue;
+          for (let c = col; c < T; c++) M[r * T + c] -= f * M[col * T + c];
+          for (let ch = 0; ch < 3; ch++) rhs[r * 3 + ch] -= f * rhs[col * 3 + ch];
+        }
+      }
+      const coef = Array.from({ length: T }, (_, r) => [rhs[r * 3] / M[r * T + r], rhs[r * 3 + 1] / M[r * T + r], rhs[r * 3 + 2] / M[r * T + r]]);
+      let sum = 0;
+      for (const k of known) {
+        const i = loop[k];
+        const b = terms.map((t) => t(nx(i), ny(i)));
+        for (let ch = 0; ch < 3; ch++) {
+          let p = 0;
+          for (let r = 0; r < T; r++) p += coef[r][ch] * b[r];
+          sum += (p - lin[i * 3 + ch]) ** 2;
+        }
+      }
+      return { coef, terms, rms: Math.sqrt(sum / known.length) };
+    };
+    const plane = fit([(x, y) => 1, (x) => x, (x, y) => y]);
+    const curve = fit([(x, y) => 1, (x) => x, (x, y) => y, (x) => x * x, (x, y) => x * y, (x, y) => y * y]);
+    // a photo's border is no straighter than a curved fit makes it; a vignette is
+    if (plane && curve && curve.rms <= tolerance && plane.rms >= CURVE_GAIN * curve.rms) {
+      poly = { coef: curve.coef, terms: curve.terms, nx, ny };
     }
   }
-  const modelTol2 = tol2 * MODEL_SLACK * MODEL_SLACK;
+  const curveTol2 = modelTol2 * CURVE_SLACK * CURVE_SLACK;
+  const nearModel = (i) => {
+    const x = i % w, y = (i / w) | 0;
+    for (const g of groups) {
+      let e = 0;
+      for (let c = 0; c < 3; c++) e += (lin[i * 3 + c] - coons(g, x, y, c)) ** 2;
+      if (e <= modelTol2) return true;
+    }
+    if (!poly) return false;
+    const b = poly.terms.map((t) => t(poly.nx(i), poly.ny(i)));
+    let e = 0;
+    for (let c = 0; c < 3; c++) {
+      let p = 0;
+      for (let r = 0; r < 6; r++) p += poly.coef[r][c] * b[r];
+      e += (p - lin[i * 3 + c]) ** 2;
+    }
+    return e <= curveTol2;
+  };
 
   const mask = new Uint8Array(n); // 1 = background
   const ref = new Float32Array(n * 3);
@@ -195,7 +302,7 @@ function backdropMask(img, tolerance) {
       return;
     }
     if (!hasRef[from]) return;
-    if (distTo(i, ref, from * 3) > tol2 || distTo(i, model, i * 3) > modelTol2) return;
+    if (distTo(i, ref, from * 3) > tol2 || !nearModel(i)) return;
     mask[i] = 1; hasRef[i] = 1;
     for (let c = 0; c < 3; c++) ref[i * 3 + c] = ref[from * 3 + c] + (lin[i * 3 + c] - ref[from * 3 + c]) * FILL_DRIFT;
     queue.push(i);
@@ -220,8 +327,7 @@ function backdropMask(img, tolerance) {
     if (i >= w) edge(i, i - w);
     if (i + w < n) edge(i, i + w);
   }
-  if (soft > SOFT_STOP_MAX * (hard + soft)) return null;
-  return mask;
+  return { mask, soft: soft / Math.max(1, hard + soft) };
 }
 
 /** Flood fill through colours close to the border average. */

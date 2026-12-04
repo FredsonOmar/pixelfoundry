@@ -36,6 +36,7 @@ const backdrops = {
   'diagonal gradient': [(x, y) => lerp([30, 30, 60], [250, 220, 180], (x + y) / (W + H - 2)), 0.1],
   'noisy gradient': [(x, y) => lerp([90, 110, 150], [230, 230, 240], y / (H - 1)).map((v) => v + noise(x, y, 8)), 0.2],
   'wall and floor': [(x, y) => (y < H * 0.6 ? [235, 230, 220] : [150, 120, 90]), 0.1],
+  vignette: [(x, y) => lerp([235, 235, 235], [120, 120, 120], Math.min(1, Math.hypot(x - W / 2, y - H / 2) / 100)), 0.1],
 };
 const subjects = {
   centre: {},
@@ -51,10 +52,10 @@ for (const [bname, [fn, tolerance]] of Object.entries(backdrops)) {
   }
 }
 // a subject sitting in a corner keeps its corner
-{
-  const { img, truth } = scene(backdrops['studio gradient'][0], { cx: 18, cy: H - 18, r0: 30 });
+for (const name of ['studio gradient', 'wall and floor', 'vignette']) {
+  const { img, truth } = scene(backdrops[name][0], { cx: 18, cy: H - 18, r0: 30 });
   const r = rate(quickKey(img, opts), truth);
-  assert.ok(r.lost < 0.01 && r.left < 0.02, `corner subject: lost ${r.lost}, left ${r.left}`);
+  assert.ok(r.lost < 0.01 && r.left < 0.02, `${name}, corner subject: lost ${r.lost}, left ${r.left}`);
 }
 // a fully transparent frame stays as it is
 {
@@ -89,4 +90,4 @@ assert.ok(sprite > 0.5 && sprite < 0.6, `sprite backdrop share ${sprite}`);
   assert.equal(out.data[(3 * w + 3) * 4 + 3], 255, 'block centre removed');
 }
 
-console.log('bgremove: quick key follows gradients and wall/floor backdrops, keeps edge and corner subjects, leaves photos alone; stray edge pixels removed');
+console.log('bgremove: quick key follows gradients, wall/floor and vignette backdrops, keeps edge and corner subjects, leaves photos alone; stray edge pixels removed');
