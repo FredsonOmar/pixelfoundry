@@ -110,7 +110,7 @@
           <span data-i18n="PS1 mode">PS1 mode</span>
         </label>
         <div id="psx3d-options" hidden>
-          <div class="hint" data-i18n="Renders like the PlayStation: low resolution, vertices that jump between pixels, textures that warp across polygons, light computed per vertex, no smoothing. Turning it on also applies the PlayStation style (Ctrl+Z undoes it).">Renders like the PlayStation: low resolution, vertices that jump between pixels, textures that warp across polygons, light computed per vertex, no smoothing. Turning it on also applies the PlayStation style (Ctrl+Z undoes it).</div>
+          <div class="hint" data-i18n="Renders like the PlayStation: low resolution, vertices that jump between pixels, textures that warp across polygons, light computed per vertex, small blocky textures, no smoothing. Turning it on also applies the PlayStation style (Ctrl+Z undoes it).">Renders like the PlayStation: low resolution, vertices that jump between pixels, textures that warp across polygons, light computed per vertex, small blocky textures, no smoothing. Turning it on also applies the PlayStation style (Ctrl+Z undoes it).</div>
           <label class="field">
             <span data-i18n="Lines">Lines</span>
             <select id="psx3d-res">
@@ -118,6 +118,16 @@
               <option value="192">192</option>
               <option value="160">160</option>
               <option value="120">120</option>
+            </select>
+          </label>
+          <label class="field">
+            <span data-i18n="Texture size">Texture size</span>
+            <select id="psx3d-tex">
+              <option value="0" data-i18n="Original">Original</option>
+              <option value="256">256</option>
+              <option value="128" selected>128</option>
+              <option value="64">64</option>
+              <option value="32">32</option>
             </select>
           </label>
           <label class="field">

@@ -170,7 +170,14 @@ try {
     const mean = (img) => { let t = 0, n = 0; for (let i = 0; i < img.data.length; i += 4) { const l = img.data[i] + img.data[i + 1] + img.data[i + 2]; if (l) { t += l / 3; n++; } } return n ? t / n : 0; };
     const diff = (a, b) => { let n = 0; for (let i = 0; i < a.data.length; i++) if (a.data[i] !== b.data[i]) n++; return n; };
     const off = s.capture(512, 512);
-    s.setPsx({ enabled: true, fog: 0, snap: 0, affine: 0 });
+    const mapSize = () => { let n = 0; s.model.traverse((c) => { const m = c.material?.map?.image; if (m) n = Math.max(n, m.width, m.height); }); return n; };
+    const full = mapSize();
+    s.setPsx({ enabled: true, fog: 0, snap: 0, affine: 0, tex: 0 });
+    const kept = mapSize();
+    s.setPsx({ tex: 32 });
+    const small = mapSize();
+    const blocky = s.capture(512, 512);
+    s.setPsx({ tex: 0 });
     const plain = s.capture(512, 512);
     s.setPsx({ snap: 1 });
     const snapped = s.capture(512, 512);
@@ -183,6 +190,7 @@ try {
     return {
       h: on.h, ratio: mean(on) / mean(off),
       snap: diff(plain, snapped), affine: diff(plain, warped), restored: diff(off, back),
+      full, kept, small, tex: diff(plain, blocky), fullAfter: mapSize(),
     };
   })()`);
   check(psx.h === 240, `ps1: rendered ${psx.h} lines, expected 240`);
@@ -190,6 +198,10 @@ try {
   // each effect, alone, must change the picture at the same camera angle
   check(psx.snap > 200, `ps1: vertex snap changed only ${psx.snap} bytes`);
   check(psx.affine > 0, 'ps1: affine texture mapping changed nothing');
+  check(psx.full > 32 && psx.kept === psx.full, `ps1: texture size 0 gave a ${psx.kept} map, the model has ${psx.full}`);
+  check(psx.small === 32, `ps1: texture size 32 gave a ${psx.small} map`);
+  check(psx.tex > 200, `ps1: small textures changed only ${psx.tex} bytes`);
+  check(psx.fullAfter === psx.full, `ps1: turning the mode off left a ${psx.fullAfter} map`);
   check(psx.restored === 0, `ps1: turning the mode off left ${psx.restored} bytes different`);
 
   // 4. The app converts in its worker and keeps it between edits.

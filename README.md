@@ -192,6 +192,9 @@ for one that renders the way the console did:
 - light is computed once per vertex and interpolated (Gouraud), from the light
   preset's lamps and sky colours;
 - textures are sampled nearest-neighbour, without mipmaps;
+- *texture size* redraws each colour map at 256, 128 (the default), 64 or 32
+  texels on its longer side, so the texels show as blocks, as they did with the
+  console's 1 MB of video memory; *Original* keeps the file's own resolution;
 - optional *fog* fades the far side of the model to the backdrop colour (black on a
   transparent backdrop), like the depth cueing PS1 games used.
 

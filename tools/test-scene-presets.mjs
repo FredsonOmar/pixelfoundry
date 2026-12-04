@@ -31,11 +31,13 @@ check('unknown light falls back', clamped.light === 'studio', clamped.light);
 check('bad colour falls back', clamped.backdrop.color === '#20242c', clamped.backdrop.color);
 check('bad mode becomes transparent', normalizeScenePreset({ ...base, backdrop: { mode: 'x' } }).backdrop.mode === 'transparent');
 check('transparent preset needs no colour', normalizeScenePreset({ ...base, backdrop: { mode: 'transparent' } }).backdrop.mode === 'transparent');
-check('old presets come back with PS1 mode off', JSON.stringify(hero.psx) === JSON.stringify({ enabled: false, snap: 1, affine: 1, fog: 0, res: 240 }),
+check('old presets come back with PS1 mode off', JSON.stringify(hero.psx) === JSON.stringify({ enabled: false, snap: 1, affine: 1, fog: 0, res: 240, tex: 128 }),
   JSON.stringify(hero.psx));
 const psx = normalizeScenePreset({ ...base, psx: { enabled: 1, snap: 0.4, affine: 7, fog: -2, res: 160 } }).psx;
 check('PS1 settings keep valid values and clamp the rest',
   psx.enabled === true && psx.snap === 0.4 && psx.affine === 1 && psx.fog === 0 && psx.res === 160, JSON.stringify(psx));
+check('PS1 texture size kept, unknown falls back to 128',
+  normalizeScenePreset({ ...base, psx: { tex: 0 } }).psx.tex === 0 && normalizeScenePreset({ ...base, psx: { tex: 100 } }).psx.tex === 128);
 check('unknown PS1 line count falls back to 240', normalizeScenePreset({ ...base, psx: { res: 333 } }).psx.res === 240);
 
 let threw = null;

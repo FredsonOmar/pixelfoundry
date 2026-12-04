@@ -7,6 +7,7 @@ export const SCENE_LIGHTS = ['studio', 'sunset', 'neon', 'soft', 'flat'];
 export const SCENE_SIZES = [256, 512, 768, 1024];
 // PS1 mode: vertical resolution of the render and its vertex grid
 export const SCENE_PSX_LINES = [120, 160, 192, 240];
+export const SCENE_PSX_TEXTURES = [0, 32, 64, 128, 256];
 
 const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
 const isHex = (value) => /^#[0-9a-f]{6}$/i.test(String(value || ''));
@@ -42,6 +43,7 @@ export function normalizeScenePreset(input) {
     affine: unit(psxIn.affine, 1),
     fog: unit(psxIn.fog, 0),
     res: SCENE_PSX_LINES.includes(Number(psxIn.res)) ? Number(psxIn.res) : 240,
+    tex: psxIn.tex !== null && SCENE_PSX_TEXTURES.includes(Number(psxIn.tex)) ? Number(psxIn.tex) : 128,
   };
   return {
     name,

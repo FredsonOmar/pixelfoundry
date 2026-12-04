@@ -1681,6 +1681,7 @@ function psxControls() {
   return {
     enabled: $('#psx3d').checked,
     res: Number($('#psx3d-res').value) || 240,
+    tex: Number($('#psx3d-tex').value),
     snap: Number($('#psx3d-snap').value),
     affine: Number($('#psx3d-affine').value),
     fog: Number($('#psx3d-fog').value),
@@ -1690,6 +1691,7 @@ function psxControls() {
 function showPsxControls(psx) {
   $('#psx3d').checked = psx.enabled;
   $('#psx3d-res').value = String(psx.res);
+  $('#psx3d-tex').value = String(psx.tex);
   $('#psx3d-snap').value = String(psx.snap);
   $('#psx3d-affine').value = String(psx.affine);
   $('#psx3d-fog').value = String(psx.fog);
@@ -4399,6 +4401,12 @@ function setupButtons() {
     if (!scene3d) return;
     markScenePresetCustom();
     scene3d.setPsx({ res: Number(e.target.value) });
+    refreshLive();
+  });
+  $('#psx3d-tex').addEventListener('change', (e) => {
+    if (!scene3d) return;
+    markScenePresetCustom();
+    scene3d.setPsx({ tex: Number(e.target.value) });
     refreshLive();
   });
   for (const [id, key] of [['#psx3d-snap', 'snap'], ['#psx3d-affine', 'affine'], ['#psx3d-fog', 'fog']]) {

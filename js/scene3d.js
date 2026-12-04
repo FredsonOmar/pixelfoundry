@@ -652,12 +652,16 @@ void main() {
  *   from the scene's directional lights plus the light preset's sky colours;
  * - fog per vertex, like the depth cueing PS1 games hid their draw distance
  *   behind;
- * - point sampling with no mipmaps, set on the textures themselves.
+ * - point sampling with no mipmaps, set on the textures themselves;
+ * - small textures: with `tex` set, each colour map is redrawn at most `tex`
+ *   texels on its longer side (PS1 games had 1 MB of video memory and used
+ *   64 to 256 texel textures), so texels show as blocks up close.
  *
  * The original materials are kept and come back when the mode is turned off.
  * Strengths are uniforms (0..1), so sliders never recompile a shader.
  */
-export const PSX_DEFAULTS = { snap: 1, affine: 1, fog: 0, res: 240 };
+export const PSX_DEFAULTS = { snap: 1, affine: 1, fog: 0, res: 240, tex: 128 };
+export const PSX_TEXTURE_SIZES = [0, 32, 64, 128, 256];
 
 // Diffuse light for a view-space normal, as three.js would compute it per
 // pixel: the sky's irradiance plus direct light over PI. The sky is the light
@@ -779,9 +783,53 @@ void main() {
 }
 `;
 
+// small copies of a texture, by size; they live as long as the original
+const smallTextures = new WeakMap();
+
+/**
+ * `texture` redrawn at most `size` texels on its longer side, point sampled.
+ * Returns the texture itself when it is already that small, when `size` is 0
+ * or when its image cannot be drawn to a canvas (a raw DataTexture).
+ */
+function psxTexture(texture, size) {
+  const image = texture.image;
+  const w = image?.width || 0, h = image?.height || 0;
+  if (!size || !w || !h || Math.max(w, h) <= size || typeof document === 'undefined') return texture;
+  const drawable = (typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap)
+    || (typeof HTMLImageElement !== 'undefined' && image instanceof HTMLImageElement)
+    || (typeof HTMLCanvasElement !== 'undefined' && image instanceof HTMLCanvasElement)
+    || (typeof OffscreenCanvas !== 'undefined' && image instanceof OffscreenCanvas);
+  if (!drawable) return texture;
+  let sizes = smallTextures.get(texture);
+  if (!sizes) smallTextures.set(texture, (sizes = new Map()));
+  if (sizes.has(size)) return sizes.get(size);
+  const k = size / Math.max(w, h);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(w * k));
+  canvas.height = Math.max(1, Math.round(h * k));
+  const g = canvas.getContext('2d');
+  // whether the browser averages on the way down or drops texels does not
+  // matter to the result; what matters is that the colour bleeds of an average
+  // would muddy the palette, so take the sharpest pixels
+  g.imageSmoothingEnabled = false;
+  g.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const small = new THREE.CanvasTexture(canvas);
+  for (const key of ['colorSpace', 'flipY', 'wrapS', 'wrapT', 'channel', 'premultiplyAlpha']) small[key] = texture[key];
+  small.offset.copy(texture.offset);
+  small.repeat.copy(texture.repeat);
+  small.center.copy(texture.center);
+  small.rotation = texture.rotation;
+  small.magFilter = THREE.NearestFilter;
+  small.minFilter = THREE.NearestFilter;
+  small.generateMipmaps = false;
+  small.name = `${texture.name || 'texture'} (${canvas.width}x${canvas.height})`;
+  sizes.set(size, small);
+  return small;
+}
+
 /** A PS1 stand-in for one original material, sharing the scene's PS1 uniforms. */
-function makePsxMaterial(source, shared, geometry) {
-  const map = source.map && source.map.isTexture ? source.map : null;
+function makePsxMaterial(source, shared, geometry, texSize = 0) {
+  const map = source.map && source.map.isTexture ? psxTexture(source.map, texSize) : null;
   const material = new THREE.ShaderMaterial({
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.lights, {
       diffuse: { value: new THREE.Color(1, 1, 1) },
@@ -859,7 +907,17 @@ Object.assign(Scene3D.prototype, {
     next.snap = unit(next.snap, PSX_DEFAULTS.snap);
     next.affine = unit(next.affine, PSX_DEFAULTS.affine);
     next.fog = unit(next.fog, PSX_DEFAULTS.fog);
+    next.tex = PSX_TEXTURE_SIZES.includes(Number(next.tex)) ? Number(next.tex) : PSX_DEFAULTS.tex;
     const toggled = Boolean(next.enabled) !== Boolean(this.psx.enabled);
+    // a new texture size needs new stand-in materials: swap out, then back in
+    if (!toggled && next.enabled && next.tex !== this.psx.tex) {
+      this.psx = { ...this.psx, enabled: false };
+      this.applyPsx(true);
+      next.enabled = true;
+      this.psx = { ...next, enabled: true };
+      this.applyPsx(true);
+      return;
+    }
     this.psx = { ...next, enabled: Boolean(next.enabled) };
     this.applyPsx(toggled);
   },
@@ -886,8 +944,8 @@ Object.assign(Scene3D.prototype, {
         const list = Array.isArray(original) ? original : [original];
         for (const m of list) if (m) setPsxTextures(m, true);
         child.material = Array.isArray(original)
-          ? original.map((m) => makePsxMaterial(m || {}, u, child.geometry))
-          : makePsxMaterial(original || {}, u, child.geometry);
+          ? original.map((m) => makePsxMaterial(m || {}, u, child.geometry, this.psx.tex))
+          : makePsxMaterial(original || {}, u, child.geometry, this.psx.tex);
       } else if (!on && child.userData.psxOriginal) {
         const stand = Array.isArray(child.material) ? child.material : [child.material];
         for (const m of stand) m?.dispose();
