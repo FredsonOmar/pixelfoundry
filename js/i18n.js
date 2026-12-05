@@ -118,7 +118,7 @@ const MESSAGES = {
   'Trim empty borders': { en: 'Trim empty borders', pt: 'Aparar bordas vazias' },
   'Live preview while orbiting': { en: 'Live preview while orbiting', pt: 'Prévia ao vivo ao orbitar' },
   'Ground shadow': { en: 'Ground shadow', pt: 'Sombra no chão' },
-  'PS1 mode': { en: 'PS1 mode', pt: 'Modo PS1' },
+  'PS1 look': { en: 'PS1 look', pt: 'Visual PS1' },
   'Renders like the PlayStation: low resolution, vertices that jump between pixels, textures that warp across polygons, light computed per vertex, small blocky textures, no smoothing. Turning it on also applies the PlayStation style (Ctrl+Z undoes it).': {
     en: 'Renders like the PlayStation: low resolution, vertices that jump between pixels, textures that warp across polygons, light computed per vertex, small blocky textures, no smoothing. Turning it on also applies the PlayStation style (Ctrl+Z undoes it).',
     pt: 'Renderiza como o PlayStation: resolução baixa, vértices que pulam de pixel em pixel, texturas que entortam nos polígonos, luz calculada por vértice, texturas pequenas e quadriculadas, sem suavização. Ligar também aplica o estilo PlayStation (Ctrl+Z desfaz).',

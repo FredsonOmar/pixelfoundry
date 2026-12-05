@@ -104,7 +104,7 @@ source frame
   pipeline. Scene presets save the camera, light, backdrop, shadow, render size and
   PS1 mode. See below.
 - **PS1 look:** a *15-bit colour* palette mode and the console's own 4×4 dither turn
-  any image into PlayStation colour; *PS1 mode* in the 3D panel renders models the way
+  any image into PlayStation colour; *PS1 look* in the 3D panel renders models the way
   the console drew them. See below.
 - **Audio:** pixelate a sound or a video's soundtrack (fewer bits, lower sample rate) or
   put it through a weak AM radio (hiss, fading, dropouts, crackle), then download a WAV.
@@ -181,7 +181,7 @@ for the pixel's place in its 4×4 block, clamp to 0–255, drop the low 3 bits. 
 dithers work in this mode too, in 5-bit steps. The `ps1` style puts it together at
 320 px; `tools/test-dither.mjs` checks the result against that rule value by value.
 
-**Geometry, for 3D models.** *PS1 mode* in the 3D panel swaps each mesh's material
+**Geometry, for 3D models.** *PS1 look* in the 3D panel swaps each mesh's material
 for one that renders the way the console did:
 
 - the frame renders at 240 lines (or 192, 160, 120), with no anti-aliasing;
@@ -329,7 +329,13 @@ source sound
 - **Weak radio:** *Radio signal* runs from 1 (clean) to 0 (almost lost). The *AM radio
   band* keeps about 100 Hz–5 kHz and narrows toward a telephone as the signal falls.
   Below 1, the level fades in slow swells about 1.5 s apart, short dropouts cut in, hiss
-  rises where the signal fades, crackle pops, and the detector starts to clip.
+  rises where the signal fades, crackle pops, and the detector starts to clip. The band
+  filters the hiss and crackle too, as a receiver's audio stage does, and the result is
+  mono (AM broadcast is); without the band, stereo stays stereo.
+- **Any level:** the chain works on the sound lifted to a fixed peak and returns it at
+  the source's level, so a quiet soundtrack gets the same bits, hiss and crackle relative
+  to its programme as a loud one, instead of vanishing under the noise or into silence at
+  8 bits. The detector's overdrive changes the tone, not the loudness.
 - **Presets:** Clean, 8-bit console, Lo-fi crunch, AM radio, Weak signal, Almost lost.
 - **Play original / Play result** to compare, **Download WAV** to keep it (16-bit PCM).
   The noise is seeded, so the same file and settings always give the same WAV. The
