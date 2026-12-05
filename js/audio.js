@@ -128,28 +128,45 @@ function slowNoise(length, sampleRate, period, random) {
   return out;
 }
 
+/** The AM/telephone band: ~100 Hz-5 kHz, narrowing as the signal weakens. */
+function bandPass(x, sampleRate, weak) {
+  const low = 120 + 280 * weak;
+  const high = 4800 - 2400 * weak;
+  filterInPlace(x, biquad('highpass', low, 0.707, sampleRate));
+  filterInPlace(x, biquad('highpass', low, 0.707, sampleRate));
+  filterInPlace(x, biquad('lowpass', high, 0.707, sampleRate));
+  filterInPlace(x, biquad('lowpass', high, 0.707, sampleRate));
+}
+
 /**
- * Weak-radio layers on one channel. `signal` 1 leaves only the band filter;
- * as it falls, hiss rises, the level fades in slow swells, short dropouts cut
- * in, crackle pops and the receiver starts to clip.
+ * Weak-radio layers on one channel, in the order a receiver applies them: the
+ * overdriven detector, the fading and dropouts, the noise that comes in with
+ * the carrier, then the audio band, which filters programme and noise alike.
+ * `signal` 1 leaves only the band; as it falls, hiss rises, the level fades in
+ * slow swells, short dropouts cut in, crackle pops and the detector clips.
  */
 export function radio(channel, sampleRate, { signal = 1, band = true, seed = 1, channelIndex = 0 } = {}) {
   const x = new Float32Array(channel);
   const weak = 1 - signal;
+  if (weak <= 0) {
+    if (band) bandPass(x, sampleRate, 0);
+    return x;
+  }
   // each channel gets its own noise, the fading stays shared (same seed)
   const fadeRandom = rng(seed * 2654435761);
   const noiseRandom = rng(seed * 2246822519 + channelIndex * 3266489917 + 1);
 
-  if (band) {
-    // AM broadcast is ~100 Hz-5 kHz; a weak signal narrows toward a telephone
-    const low = 120 + 280 * weak;
-    const high = 4800 - 2400 * weak;
-    filterInPlace(x, biquad('highpass', low, 0.707, sampleRate));
-    filterInPlace(x, biquad('highpass', low, 0.707, sampleRate));
-    filterInPlace(x, biquad('lowpass', high, 0.707, sampleRate));
-    filterInPlace(x, biquad('lowpass', high, 0.707, sampleRate));
+  // the overdriven detector colours the programme without making it louder:
+  // the saturation is scaled back to the programme's own RMS
+  const drive = 1 + 2 * weak;
+  let before = 0, after = 0;
+  for (let i = 0; i < x.length; i++) {
+    const v = x[i];
+    const d = Math.tanh(v * drive) / drive;
+    before += v * v; after += d * d;
+    x[i] = d;
   }
-  if (weak <= 0) return x;
+  const makeUp = after > 0 ? Math.sqrt(before / after) : 1;
 
   // fading: slow swells (about 1.5 s apart), deeper as the signal weakens
   const fade = slowNoise(x.length, sampleRate, 1.5, fadeRandom);
@@ -169,41 +186,70 @@ export function radio(channel, sampleRate, { signal = 1, band = true, seed = 1, 
   let pop = 0;
   const popDecay = Math.exp(-1 / (0.0015 * sampleRate));
 
-  // the overdriven detector colours the programme; it runs before the fade, or
-  // its compression would flatten the fading right back out
-  const drive = 1 + 2 * weak;
-  const norm = Math.tanh(drive);
-  // the receiver's automatic gain: a cut-out never snaps to silence instantly
+  // the receiver's automatic gain: it falls fast when the carrier goes and
+  // climbs back slower, so a cut-out neither clicks in nor snaps back
   let gain = 1;
-  const attack = 1 - Math.exp(-1 / (0.004 * sampleRate));
+  const fall = 1 - Math.exp(-1 / (0.004 * sampleRate));
+  const rise = 1 - Math.exp(-1 / (0.04 * sampleRate));
   for (let i = 0; i < x.length; i++) {
     const depth = 1 - weak * 0.9 * fade[i];
     const target = drop[i] < dropAt ? 0.03 : depth;
-    gain += (target - gain) * attack;
+    gain += (target - gain) * (target < gain ? fall : rise);
     if (noiseRandom() < popChance) pop = (noiseRandom() * 2 - 1) * (0.4 + 0.6 * noiseRandom());
     const crackle = pop;
     pop *= popDecay;
     // the hiss swells where the signal fades, as on a real receiver
     const noise = hiss[i] * hissLevel * (1.2 - gain) * 1.6 + crackle * weak;
-    const v = (Math.tanh(x[i] * drive) / norm) * gain + noise;
-    x[i] = v > 1 ? 1 : v < -1 ? -1 : v;
+    x[i] = x[i] * makeUp * gain + noise;
   }
+  if (band) bandPass(x, sampleRate, weak);
+  for (let i = 0; i < x.length; i++) x[i] = x[i] > 1 ? 1 : x[i] < -1 ? -1 : x[i];
   return x;
 }
+
+// the chain works at this peak level; see processAudio
+const WORK_PEAK = 0.9;
+const MAX_LIFT = 100;   // 40 dB: below that it is silence, not a quiet recording
 
 /**
  * The whole chain on every channel: radio first (it shapes the sound), then
  * the bitcrusher (it is the "digitiser" the result goes through), then the
  * dry/wet mix. Returns new arrays; the input is not touched.
+ *
+ * The chain runs on the sound lifted to a fixed peak and is brought back to
+ * the source's level after, so the bits, the hiss and the crackle sit at the
+ * same place relative to the programme whether the file is loud or quiet (a
+ * quiet soundtrack would otherwise vanish under the noise, or into silence at
+ * 8 bits). With the AM band on, the receiver is mono, as AM broadcast is:
+ * every channel carries the same mixed-down sound.
  */
 export function processAudio(channels, sampleRate, input = {}) {
   const s = normalizeAudioSettings(input);
-  return channels.map((channel, channelIndex) => {
-    let wet = radio(channel, sampleRate, { signal: s.signal, band: s.band, seed: s.seed, channelIndex });
+  let peak = 0;
+  for (const channel of channels) for (let i = 0; i < channel.length; i++) peak = Math.max(peak, Math.abs(channel[i]));
+  const lift = peak > 0 ? Math.min(MAX_LIFT, Math.max(1, WORK_PEAK / peak)) : 1;
+  const mono = s.band && s.signal < 1 && channels.length > 1;
+  const wetOf = (channel, channelIndex) => {
+    const lifted = new Float32Array(channel.length);
+    for (let i = 0; i < lifted.length; i++) lifted[i] = channel[i] * lift;
+    let wet = radio(lifted, sampleRate, { signal: s.signal, band: s.band, seed: s.seed, channelIndex });
     wet = bitcrush(wet, sampleRate, { bits: s.bits, rate: s.rate });
-    if (s.mix >= 1) return wet;
+    if (lift !== 1) for (let i = 0; i < wet.length; i++) wet[i] /= lift;
+    return wet;
+  };
+  let wets;
+  if (mono) {
+    const sum = new Float32Array(channels[0].length);
+    for (const channel of channels) for (let i = 0; i < sum.length; i++) sum[i] += channel[i] / channels.length;
+    const wet = wetOf(sum, 0);
+    wets = channels.map(() => wet.slice());
+  } else {
+    wets = channels.map(wetOf);
+  }
+  if (s.mix >= 1) return wets;
+  return channels.map((channel, c) => {
     const out = new Float32Array(channel.length);
-    for (let i = 0; i < out.length; i++) out[i] = channel[i] * (1 - s.mix) + wet[i] * s.mix;
+    for (let i = 0; i < out.length; i++) out[i] = channel[i] * (1 - s.mix) + wets[c][i] * s.mix;
     return out;
   });
 }

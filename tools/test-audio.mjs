@@ -116,6 +116,33 @@ const rms = (x, from = 0, to = x.length) => { let s = 0; for (let i = from; i < 
   check(a.some((v, i) => v !== c[i]), 'radio: another seed must change the noise');
 }
 
+/* ------------------------------------------------------------ level and channels */
+{
+  // a quiet file gets the same treatment as a loud one, at its own level
+  for (const preset of AUDIO_PRESETS) {
+    const loud = processAudio([tone(500, 0.5, 0.8)], SR, preset.settings)[0];
+    const quiet = processAudio([tone(500, 0.5, 0.02)], SR, preset.settings)[0];
+    let worst = 0;
+    for (let i = 0; i < loud.length; i++) worst = Math.max(worst, Math.abs(quiet[i] * 40 - loud[i]));
+    check(worst < 0.02, `${preset.id}: a quiet file differs from a loud one by ${worst.toFixed(3)} once scaled`);
+  }
+  // the detector's overdrive colours the sound without making it louder (the
+  // fading and dropouts take it lower on average)
+  const driven = rms(radio(tone(1000, 1), SR, { signal: 0.5, band: false, seed: 3 }));
+  const noise = rms(radio(new Float32Array(SR), SR, { signal: 0.5, band: false, seed: 3 }));
+  const level = Math.sqrt(Math.max(0, driven ** 2 - noise ** 2)) / rms(tone(1000, 1));
+  check(level > 0.3 && level < 1.05, `radio: programme level ${level.toFixed(2)}x after the detector`);
+  // AM is mono: with the band on, both channels carry the same sound
+  const [l, r] = processAudio([tone(500, 0.3), tone(700, 0.3)], SR, { signal: 0.5, band: true });
+  check(l.every((v, i) => v === r[i]), 'radio: AM band output is not mono');
+  const [l2, r2] = processAudio([tone(500, 0.3), tone(700, 0.3)], SR, { bits: 8, band: false });
+  check(l2.some((v, i) => v !== r2[i]), 'bitcrush alone must keep stereo');
+  // the noise goes through the band too: no hiss above the AM band
+  const hiss = radio(new Float32Array(SR), SR, { signal: 0.2, band: true });
+  const above = rms(radio(tone(9000), SR, { signal: 0.2, band: true }).map((v, i) => v - hiss[i]), Math.floor(SR / 4));
+  check(above < 0.02, `radio: 9 kHz passes at ${above.toFixed(3)} on a weak signal`);
+}
+
 /* ------------------------------------------------------------ settings and presets */
 {
   const s = normalizeAudioSettings({ bits: 40, rate: -5, signal: 2, mix: 'x', band: 0 });
