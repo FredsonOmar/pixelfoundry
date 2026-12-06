@@ -107,10 +107,10 @@
         </label>
         <label class="field checkbox">
           <input type="checkbox" id="psx3d" />
-          <span data-i18n="PS1 look">PS1 look</span>
+          <span data-i18n="Retro 32-bit">Retro 32-bit</span>
         </label>
         <div id="psx3d-options" hidden>
-          <div class="hint" data-i18n="Renders like the PlayStation: low resolution, vertices that jump between pixels, textures that warp across polygons, light computed per vertex, small blocky textures, no smoothing. Turning it on also applies the PlayStation style (Ctrl+Z undoes it).">Renders like the PlayStation: low resolution, vertices that jump between pixels, textures that warp across polygons, light computed per vertex, small blocky textures, no smoothing. Turning it on also applies the PlayStation style (Ctrl+Z undoes it).</div>
+          <div class="hint" data-i18n="Renders like a 32-bit console: low resolution, vertices that jump between pixels, textures that warp across polygons, light computed per vertex, small blocky textures, no smoothing. Turning it on also applies the Retro 32-bit style (Ctrl+Z undoes it).">Renders like a 32-bit console: low resolution, vertices that jump between pixels, textures that warp across polygons, light computed per vertex, small blocky textures, no smoothing. Turning it on also applies the Retro 32-bit style (Ctrl+Z undoes it).</div>
           <label class="field">
             <span data-i18n="Lines">Lines</span>
             <select id="psx3d-res">
@@ -261,10 +261,10 @@
             <option value="auto" data-i18n="Automatic (from image)">Automatic (from image)</option>
             <option value="preset" data-i18n="Preset">Preset</option>
             <option value="custom" data-i18n="Custom">Custom</option>
-            <option value="rgb15" data-i18n="15-bit colour (PS1)">15-bit colour (PS1)</option>
+            <option value="rgb15" data-i18n="15-bit colour">15-bit colour</option>
           </select>
         </label>
-        <div class="hint" data-show="palette.mode==rgb15" data-i18n="32 768 colours: each channel drops to 5 bits, as in the PS1 framebuffer. Pair it with the PlayStation 4×4 dither. Hue keep and the dither space do not apply.">32 768 colours: each channel drops to 5 bits, as in the PS1 framebuffer. Pair it with the PlayStation 4×4 dither. Hue keep and the dither space do not apply.</div>
+        <div class="hint" data-show="palette.mode==rgb15" data-i18n="32 768 colours: each channel drops to 5 bits, as in the framebuffer of 32-bit consoles. Pair it with the Console 4×4 dither. Hue keep and the dither space do not apply.">32 768 colours: each channel drops to 5 bits, as in the framebuffer of 32-bit consoles. Pair it with the Console 4×4 dither. Hue keep and the dither space do not apply.</div>
         <label class="field" data-show="palette.mode==auto">
           <span data-i18n="Colours">Colours</span>
           <input type="range" min="2" max="64" step="1" data-setting="palette.count" />

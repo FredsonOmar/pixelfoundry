@@ -94,10 +94,10 @@ const MESSAGES = {
   'Automatic (from image)': { en: 'Automatic (from image)', pt: 'Automática (da imagem)' },
   'Preset': { en: 'Preset', pt: 'Predefinição' },
   'Custom': { en: 'Custom', pt: 'Personalizada' },
-  '15-bit colour (PS1)': { en: '15-bit colour (PS1)', pt: 'Cor de 15 bits (PS1)' },
-  '32 768 colours: each channel drops to 5 bits, as in the PS1 framebuffer. Pair it with the PlayStation 4×4 dither. Hue keep and the dither space do not apply.': {
-    en: '32 768 colours: each channel drops to 5 bits, as in the PS1 framebuffer. Pair it with the PlayStation 4×4 dither. Hue keep and the dither space do not apply.',
-    pt: '32.768 cores: cada canal cai para 5 bits, como no framebuffer do PS1. Combine com o dither PlayStation 4×4. Preservar matiz e o espaço do dither não se aplicam.',
+  '15-bit colour': { en: '15-bit colour', pt: 'Cor de 15 bits' },
+  '32 768 colours: each channel drops to 5 bits, as in the framebuffer of 32-bit consoles. Pair it with the Console 4×4 dither. Hue keep and the dither space do not apply.': {
+    en: '32 768 colours: each channel drops to 5 bits, as in the framebuffer of 32-bit consoles. Pair it with the Console 4×4 dither. Hue keep and the dither space do not apply.',
+    pt: '32.768 cores: cada canal cai para 5 bits, como no framebuffer dos consoles de 32 bits. Combine com o dither Console 4×4. Preservar matiz e o espaço do dither não se aplicam.',
   },
   'Colours': { en: 'Colours', pt: 'Cores' },
   'One palette for every frame': { en: 'One palette for every frame', pt: 'Uma paleta para todos os frames' },
@@ -118,10 +118,10 @@ const MESSAGES = {
   'Trim empty borders': { en: 'Trim empty borders', pt: 'Aparar bordas vazias' },
   'Live preview while orbiting': { en: 'Live preview while orbiting', pt: 'Prévia ao vivo ao orbitar' },
   'Ground shadow': { en: 'Ground shadow', pt: 'Sombra no chão' },
-  'PS1 look': { en: 'PS1 look', pt: 'Visual PS1' },
-  'Renders like the PlayStation: low resolution, vertices that jump between pixels, textures that warp across polygons, light computed per vertex, small blocky textures, no smoothing. Turning it on also applies the PlayStation style (Ctrl+Z undoes it).': {
-    en: 'Renders like the PlayStation: low resolution, vertices that jump between pixels, textures that warp across polygons, light computed per vertex, small blocky textures, no smoothing. Turning it on also applies the PlayStation style (Ctrl+Z undoes it).',
-    pt: 'Renderiza como o PlayStation: resolução baixa, vértices que pulam de pixel em pixel, texturas que entortam nos polígonos, luz calculada por vértice, texturas pequenas e quadriculadas, sem suavização. Ligar também aplica o estilo PlayStation (Ctrl+Z desfaz).',
+  'Retro 32-bit': { en: 'Retro 32-bit', pt: 'Retrô 32 bits' },
+  'Renders like a 32-bit console: low resolution, vertices that jump between pixels, textures that warp across polygons, light computed per vertex, small blocky textures, no smoothing. Turning it on also applies the Retro 32-bit style (Ctrl+Z undoes it).': {
+    en: 'Renders like a 32-bit console: low resolution, vertices that jump between pixels, textures that warp across polygons, light computed per vertex, small blocky textures, no smoothing. Turning it on also applies the Retro 32-bit style (Ctrl+Z undoes it).',
+    pt: 'Renderiza como um console de 32 bits: resolução baixa, vértices que pulam de pixel em pixel, texturas que entortam nos polígonos, luz calculada por vértice, texturas pequenas e quadriculadas, sem suavização. Ligar também aplica o estilo Retrô 32 bits (Ctrl+Z desfaz).',
   },
   'Fog': { en: 'Fog', pt: 'Neblina' },
   'Audio…': { en: 'Audio…', pt: 'Áudio…' },
@@ -172,9 +172,9 @@ const MESSAGES = {
   'Vertex wobble': { en: 'Vertex wobble', pt: 'Tremor dos vértices' },
   'Texture warp': { en: 'Texture warp', pt: 'Distorção da textura' },
   'Texture size': { en: 'Texture size', pt: 'Tamanho da textura' },
-  'PlayStation style applied. Ctrl+Z undoes it.': {
-    en: 'PlayStation style applied. Ctrl+Z undoes it.',
-    pt: 'Estilo PlayStation aplicado. Ctrl+Z desfaz.',
+  'Retro 32-bit style applied. Ctrl+Z undoes it.': {
+    en: 'Retro 32-bit style applied. Ctrl+Z undoes it.',
+    pt: 'Estilo Retrô 32 bits aplicado. Ctrl+Z desfaz.',
   },
   'Transparent': { en: 'Transparent', pt: 'Transparente' },
   'Solid colour': { en: 'Solid colour', pt: 'Cor sólida' },

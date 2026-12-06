@@ -191,7 +191,7 @@ export const DITHER_METHODS = [
   { id: 'bayer8', name: 'Bayer 8×8', group: 'ordered' },
   { id: 'bluenoise', name: 'Blue noise', group: 'ordered' },
   { id: 'noise', name: 'White noise', group: 'ordered' },
-  { id: 'psx', name: 'PlayStation 4×4', group: 'ordered' },
+  { id: 'psx', name: 'Console 4×4', group: 'ordered' },
   { id: 'fs', name: 'Floyd–Steinberg', group: 'diffusion' },
   { id: 'fs_lite', name: 'False Floyd–Steinberg', group: 'diffusion' },
   { id: 'atkinson', name: 'Atkinson', group: 'diffusion' },

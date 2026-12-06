@@ -96,15 +96,15 @@ source frame
 - **Styles:** 23 complete looks in the toolbar — NES Sprite, SNES Sprite, PICO-8 Toy,
   Game Boy Pocket, Arcade, 1-Bit Ink, Engraving, Blueprint, Riso Print, Cel Shade,
   Sticker, Amber Terminal, CGA DOS, GBA Sprite, Halftone, Newsprint, Pop Poster,
-  Line Art, CRT Scanlines, Noir, Stained Glass, Pastel, PlayStation. A style sets resolution,
+  Line Art, CRT Scanlines, Noir, Stained Glass, Pastel, Retro 32-bit. A style sets resolution,
   palette, dither, bands, hatching, inks, dot screens and outline together, because
   a look is not one slider. See below.
 - **3D models:** load `.glb`/`.gltf`/`.obj`/`.stl`, orbit the model, pick a camera
   preset, a light preset and a backdrop, then the live render feeds the same pixel
   pipeline. Scene presets save the camera, light, backdrop, shadow, render size and
-  PS1 mode. See below.
-- **PS1 look:** a *15-bit colour* palette mode and the console's own 4×4 dither turn
-  any image into PlayStation colour; *PS1 look* in the 3D panel renders models the way
+  Retro 32-bit. See below.
+- **Retro 32-bit:** a *15-bit colour* palette mode and the console's own 4×4 dither turn
+  any image into 32-bit console colour; *Retro 32-bit* in the 3D panel renders models the way
   the console drew them. See below.
 - **Audio:** pixelate a sound or a video's soundtrack (fewer bits, lower sample rate) or
   put it through a weak AM radio (hiss, fading, dropouts, crackle), then download a WAV.
@@ -161,27 +161,27 @@ GLB / GLTF / OBJ / STL
 - **Render size:** 256 / 512 / 1024 px; the pipeline then downscales to your pixel size,
   so a 512 px render at 96 px output keeps clean edges and K-centroid flat blocks.
 - **Scene presets:** save the current camera angles, light, backdrop, shadow, render
-  size and PS1 mode under a name, then reapply it in one click. Presets saved before
-  PS1 mode existed load with it off. Up to 30 live in `localStorage`; the
+  size and Retro 32-bit under a name, then reapply it in one click. Presets saved before
+  Retro 32-bit existed load with it off. Up to 30 live in `localStorage`; the
   selector returns to *Custom* as soon as you orbit or change a control. Deleting asks
   for confirmation, and if storage is unavailable the change is kept for the session
   with a warning (invalid names, cameras and the 30-preset limit also have clear,
   localized messages).
 
-### PS1 look
+### Retro 32-bit
 
-Two parts, because the PlayStation look comes from two places.
+Two parts, because the look of the 32-bit consoles comes from two places.
 
 **Colour, for any image.** The console drew into a 15-bit framebuffer and dithered
-every shaded polygon with one fixed table. The *15-bit colour (PS1)* palette mode
+every shaded polygon with one fixed table. The *15-bit colour* palette mode
 (`--palette rgb15`) drops each channel to 5 bits instead of searching a palette, and
-the *PlayStation 4×4* dither (`--dither psx`) is the GPU's own table from
+the *Console 4×4* dither (`--dither psx`) is the GPU's own table from
 [psx-spx](https://psx-spx.consoledev.net/graphicsprocessingunitgpu/): add the offset
 for the pixel's place in its 4×4 block, clamp to 0–255, drop the low 3 bits. The other
 dithers work in this mode too, in 5-bit steps. The `ps1` style puts it together at
 320 px; `tools/test-dither.mjs` checks the result against that rule value by value.
 
-**Geometry, for 3D models.** *PS1 look* in the 3D panel swaps each mesh's material
+**Geometry, for 3D models.** *Retro 32-bit* in the 3D panel swaps each mesh's material
 for one that renders the way the console did:
 
 - the frame renders at 240 lines (or 192, 160, 120), with no anti-aliasing;
@@ -201,7 +201,7 @@ for one that renders the way the console did:
 Turning the mode on also applies the `ps1` style, so the render gets the 15-bit colour
 and the console's dither too; `Ctrl+Z` takes the style back. The original materials
 are kept and return when the mode is off. Animations, turntables and captured views
-work as usual, and the wobble shows best in a turntable or a sampled clip. PS1 mode
+work as usual, and the wobble shows best in a turntable or a sampled clip. Retro 32-bit
 ignores the materials' metalness, roughness, normal maps and reflections, as the
 console had none of them, and it has no specular highlights.
 
@@ -395,7 +395,7 @@ patch in `js/styles.js` plus seven passes in `js/stylize.js`:
 | `noir` | 112 px, black and white, 4 bands and hatching |
 | `glass` | 128 px, saturated panels closed by an inner lead line |
 | `pastel` | 112 px, soft Sweetie-16 palette with wide bands |
-| `ps1` | 320 px, 15-bit colour with the PlayStation's own 4×4 dither |
+| `ps1` | 320 px, 15-bit colour with the console's own 4×4 dither |
 
 ```bash
 node cli.mjs --list-styles
@@ -925,7 +925,7 @@ tools/test-variations.mjs   plan expansion, fixed palettes, limits, manifest
 tools/test-video.mjs        sample times, fps/frame caps, playback rate, pixel budget
 tools/test-i18n.mjs         dictionary parity, placeholders, DOM application, persistence
 tools/pack-extension.mjs    builds dist/pixelfoundry-VERSION.zip (own ZIP writer)
-test/run-browser-test.mjs   headless Chrome/Edge: capture colour, sky, PS1 mode, conversion worker, audio dialog
+test/run-browser-test.mjs   headless Chrome/Edge: capture colour, sky, Retro 32-bit, conversion worker, audio dialog
 test/find-browser.mjs       finds Chrome or Edge ($BROWSER overrides)
 test/addon-gui-path.py      drives the add-on operators the way the panel does
 test/extension-path.py      enables the installed extension and renders through it
@@ -953,7 +953,7 @@ npm run test:zip       # ZIP headers, CRC-32, central directory, caps
 npm run test:variations # variation plans and manifest
 npm run test:video     # video sampling plan and budgets
 npm run test:i18n      # dictionary and DOM translation
-npm run test:browser   # WebGL capture, 3D sky, PS1 mode, worker, audio from video (needs Chrome or Edge, Node 22+)
+npm run test:browser   # WebGL capture, 3D sky, Retro 32-bit, worker, audio from video (needs Chrome or Edge, Node 22+)
 npm run test:addon     # drives the Blender add-on (needs Blender 4.2+)
 npm run pack:install   # builds + installs the extension zip
 npm run test:extension # enables the installed extension and renders with it
@@ -996,7 +996,7 @@ Two things are checked, and both fail loudly:
    the sheet files, the per-clip atlas files and the panel defaults.
 7. `npm run test:browser` starts the dev server and a headless Chrome or Edge and
    checks what Node cannot: a 3D capture returns a backdrop colour and a texel exactly
-   as three.js shows them on screen; the sky lights models from above; PS1 mode renders
+   as three.js shows them on screen; the sky lights models from above; Retro 32-bit renders
    at 240 lines, keeps the brightness, changes the picture with vertex snap and with
    affine mapping each on their own, and restores the normal render exactly when
    turned off; the app keeps one conversion worker across edits; and the audio dialog

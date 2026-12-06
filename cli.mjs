@@ -31,7 +31,7 @@ Options:
   --size <px>          target long edge in pixels (default 128)
   --scale <method>     nearest | box | kcentroid | contrast | pixelart
   --palette <name>     auto | rgb15 | <preset id>   (see --list-palettes)
-                       rgb15 = 15-bit direct colour, the PS1 framebuffer
+                       rgb15 = 15-bit direct colour, as 32-bit consoles drew
   --colors <n>         palette size for --palette auto (default 16)
   --palette-file <f>   .hex / .gpl palette
   --dither <method>    none | bayer2 | bayer4 | bayer8 | bluenoise | noise | psx | fs |

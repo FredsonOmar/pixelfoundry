@@ -4391,7 +4391,7 @@ function setupButtons() {
       const style = STYLES.find((s) => s.id === 'ps1');
       if (style) {
         setSettings(makeSettings(style.settings));
-        showAppNotice(tr('PlayStation style applied. Ctrl+Z undoes it.'), { kind: 'info' });
+        showAppNotice(tr('Retro 32-bit style applied. Ctrl+Z undoes it.'), { kind: 'info' });
       }
     }
     pinPalette = null;

@@ -310,5 +310,5 @@ if (failures.length) {
   for (const line of failures) console.error('  ' + line);
   process.exit(1);
 }
-console.log(`browser: capture colour, sky direction, PS1 mode, the conversion worker and the audio dialog on ${audioFormats} verified (${path.basename(browser)})`);
+console.log(`browser: capture colour, sky direction, Retro 32-bit, the conversion worker and the audio dialog on ${audioFormats} verified (${path.basename(browser)})`);
 process.exit(0);

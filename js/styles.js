@@ -332,9 +332,9 @@ export const STYLES = [
   {
     // The console drew 320×240 into a 15-bit framebuffer and dithered every
     // shaded polygon with one fixed 4×4 table: no palette, no outline. For the
-    // wobbling vertices and warped textures, use PS1 mode in the 3D panel.
+    // wobbling vertices and warped textures, use Retro 32-bit in the 3D panel.
     id: 'ps1',
-    name: 'PlayStation',
+    name: 'Retro 32-bit',
     note: '320 px, 15-bit colour with the console’s own 4×4 dither',
     settings: {
       targetPx: 320,
