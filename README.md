@@ -18,6 +18,8 @@ npm start                 # http://localhost:4173  (no dependencies, no build st
 
 ES modules need a real HTTP origin, so opening `index.html` from the filesystem will not
 work — the tiny server in `scripts/serve.mjs` exists for that. Any static host works too.
+It only listens on this machine; `HOST=0.0.0.0 npm start` opens it to your network,
+and `PORT=…` changes the port.
 
 Try the **Try the sample image** button, drag files onto the preview, or paste from the
 clipboard. The **3D** button in the stage toolbar opens the model panel — **Try the fox**
@@ -43,7 +45,9 @@ source frame
 
 - **Downscale methods:** K-centroid (flat colour blocks), nearest neighbour, box average,
   contrast-preserving, and Pixel Art Fixer (detects the pixel grid of AI-generated
-  "pixel art" and snaps to it).
+  "pixel art", including its offset, on the original image and snaps to it; the
+  output is never stretched past the grid it found, and an image without a clear
+  grid falls back to K-centroid).
 - **Dithering:** Bayer 2/4/8, blue noise (generated with void-and-cluster, toroidal so it
   tiles seamlessly), white noise, Floyd–Steinberg, false Floyd–Steinberg, Atkinson,
   Jarvis–Judice–Ninke, Stucki, Burkes, Sierra, Sierra Lite. Strength, serpentine scan,
@@ -89,15 +93,21 @@ source frame
   Game Boy, dither-heavy "v1 look", plus your own saved ones. Shift-click a saved preset
   to delete it (with confirmation). If the browser refuses storage, presets still work
   for the current session and the app says so.
-- **Styles:** 22 complete looks in the toolbar — NES Sprite, SNES Sprite, PICO-8 Toy,
+- **Styles:** 23 complete looks in the toolbar — NES Sprite, SNES Sprite, PICO-8 Toy,
   Game Boy Pocket, Arcade, 1-Bit Ink, Engraving, Blueprint, Riso Print, Cel Shade,
   Sticker, Amber Terminal, CGA DOS, GBA Sprite, Halftone, Newsprint, Pop Poster,
-  Line Art, CRT Scanlines, Noir, Stained Glass, Pastel. A style sets resolution,
+  Line Art, CRT Scanlines, Noir, Stained Glass, Pastel, Retro 32-bit. A style sets resolution,
   palette, dither, bands, hatching, inks, dot screens and outline together, because
   a look is not one slider. See below.
 - **3D models:** load `.glb`/`.gltf`/`.obj`/`.stl`, orbit the model, pick a camera
   preset, a light preset and a backdrop, then the live render feeds the same pixel
-  pipeline. Scene presets save the camera, light, backdrop, shadow and render size.
+  pipeline. Scene presets save the camera, light, backdrop, shadow, render size and
+  Retro 32-bit. See below.
+- **Retro 32-bit:** a *15-bit colour* palette mode and the console's own 4×4 dither turn
+  any image into 32-bit console colour; *Retro 32-bit* in the 3D panel renders models the way
+  the console drew them. See below.
+- **Audio:** pixelate a sound or a video's soundtrack (fewer bits, lower sample rate) or
+  put it through a weak AM radio (hiss, fading, dropouts, crackle), then download a WAV.
   See below.
 - **Language:** the app UI, dialogs, tooltips, filter labels, zoom readout, import
   progress and app-generated notices/errors switch between English and Português (BR),
@@ -150,12 +160,50 @@ GLB / GLTF / OBJ / STL
   *solid* + *ground shadow* gives a scene you can key out with the normal colour key.
 - **Render size:** 256 / 512 / 1024 px; the pipeline then downscales to your pixel size,
   so a 512 px render at 96 px output keeps clean edges and K-centroid flat blocks.
-- **Scene presets:** save the current camera angles, light, backdrop, shadow and render
-  size under a name, then reapply it in one click. Up to 30 live in `localStorage`; the
+- **Scene presets:** save the current camera angles, light, backdrop, shadow, render
+  size and Retro 32-bit under a name, then reapply it in one click. Presets saved before
+  Retro 32-bit existed load with it off. Up to 30 live in `localStorage`; the
   selector returns to *Custom* as soon as you orbit or change a control. Deleting asks
   for confirmation, and if storage is unavailable the change is kept for the session
   with a warning (invalid names, cameras and the 30-preset limit also have clear,
   localized messages).
+
+### Retro 32-bit
+
+Two parts, because the look of the 32-bit consoles comes from two places.
+
+**Colour, for any image.** The console drew into a 15-bit framebuffer and dithered
+every shaded polygon with one fixed table. The *15-bit colour* palette mode
+(`--palette rgb15`) drops each channel to 5 bits instead of searching a palette, and
+the *Console 4×4* dither (`--dither psx`) is the GPU's own table from
+[psx-spx](https://psx-spx.consoledev.net/graphicsprocessingunitgpu/): add the offset
+for the pixel's place in its 4×4 block, clamp to 0–255, drop the low 3 bits. The other
+dithers work in this mode too, in 5-bit steps. The `ps1` style puts it together at
+320 px; `tools/test-dither.mjs` checks the result against that rule value by value.
+
+**Geometry, for 3D models.** *Retro 32-bit* in the 3D panel swaps each mesh's material
+for one that renders the way the console did:
+
+- the frame renders at 240 lines (or 192, 160, 120), with no anti-aliasing;
+- *vertex wobble*: vertex positions snap to that pixel grid, so they jump from
+  pixel to pixel as the model moves;
+- *texture warp*: textures are interpolated in screen space instead of
+  perspective-correct, so they bend along polygon diagonals;
+- light is computed once per vertex and interpolated (Gouraud), from the light
+  preset's lamps and sky colours;
+- textures are sampled nearest-neighbour, without mipmaps;
+- *texture size* redraws each colour map at 256, 128 (the default), 64 or 32
+  texels on its longer side, so the texels show as blocks, as they did with the
+  console's 1 MB of video memory; *Original* keeps the file's own resolution;
+- optional *fog* fades the far side of the model to the backdrop colour (black on a
+  transparent backdrop), like the depth cueing PS1 games used.
+
+Turning the mode on also applies the `ps1` style, so the render gets the 15-bit colour
+and the console's dither too; `Ctrl+Z` takes the style back. The original materials
+are kept and return when the mode is off. Animations, turntables and captured views
+work as usual, and the wobble shows best in a turntable or a sampled clip. Retro 32-bit
+ignores the materials' metalness, roughness, normal maps and reflections, as the
+console had none of them, and it has no specular highlights.
 
 three.js (0.169) is vendored under `vendor/three/` and imported lazily: the image
 workflow never downloads it. Supported: `.glb` (recommended, self-contained), `.gltf`
@@ -263,6 +311,51 @@ Codec
 support is the browser's (H.264/VP8/VP9 in Chromium, plus whatever the platform ships);
 audio is ignored.
 
+## Audio
+
+**Audio…** in the Source panel opens a sound, or the soundtrack of a video, in a dialog
+of its own. Two effects run on it, in this order:
+
+```
+source sound
+  └─ weak radio: AM band · fading · dropouts · hiss · crackle · overdriven detector
+     └─ bitcrusher: bits per sample · sample-and-hold rate
+        └─ dry / wet mix → WAV
+```
+
+- **Pixelated audio:** *Bits* (1–16) rounds every sample to 2^bits levels, the sound's
+  version of fewer colours; *Sample rate* holds each sample for longer, the version of
+  bigger pixels. There is no anti-alias filter, so the aliasing whine stays in.
+- **Weak radio:** *Radio signal* runs from 1 (clean) to 0 (almost lost). The *AM radio
+  band* keeps about 100 Hz–5 kHz and narrows toward a telephone as the signal falls.
+  Below 1, the level fades in slow swells about 1.5 s apart, short dropouts cut in, hiss
+  rises where the signal fades, crackle pops, and the detector starts to clip. The band
+  filters the hiss and crackle too, as a receiver's audio stage does, and the result is
+  mono (AM broadcast is); without the band, stereo stays stereo.
+- **Any level:** the chain works on the sound lifted to a fixed peak and returns it at
+  the source's level, so a quiet soundtrack gets the same bits, hiss and crackle relative
+  to its programme as a loud one, instead of vanishing under the noise or into silence at
+  8 bits. The detector's overdrive changes the tone, not the loudness.
+- **Presets:** Clean, 8-bit console, Lo-fi crunch, AM radio, Weak signal, Almost lost.
+- **Play original / Play result** to compare, **Download WAV** to keep it (16-bit PCM).
+  The noise is seeded, so the same file and settings always give the same WAV. The
+  settings are remembered between visits.
+- **Off the main thread:** the radio chain costs about 0.6 s per minute of stereo, so
+  it runs in a worker; the page stays responsive while a long file processes. Moving a
+  slider while the result plays restarts it once with the new settings.
+
+The app decodes whatever the browser decodes (MP3, AAC, Ogg, WAV, and the sound of
+MP4/WebM videos in Chromium browsers) and takes up to 10 minutes. A WAV keeps its own
+samples and sample rate; other formats come back at the browser's output rate (often
+48 kHz), because the browser resamples them and does not report the original. The CLI
+runs the same code on PCM WAV:
+
+```bash
+node cli.mjs --audio voice.wav voice-radio.wav --audio-preset weak
+node cli.mjs --audio loop.wav loop-8bit.wav --audio-bits 8 --audio-rate 11025 --no-audio-band
+node cli.mjs --list-audio-presets
+```
+
 ## Styles
 
 Presets nudge knobs; styles change the visual language. Each one is a settings
@@ -302,6 +395,7 @@ patch in `js/styles.js` plus seven passes in `js/stylize.js`:
 | `noir` | 112 px, black and white, 4 bands and hatching |
 | `glass` | 128 px, saturated panels closed by an inner lead line |
 | `pastel` | 112 px, soft Sweetie-16 palette with wide bands |
+| `ps1` | 320 px, 15-bit colour with the console's own 4×4 dither |
 
 ```bash
 node cli.mjs --list-styles
@@ -333,16 +427,17 @@ Flags cover the whole pipeline:
 
 | group | flags |
 | --- | --- |
-| pixels | `--size --scale --work-scale --palette --colors --palette-file --palette-colors --dither --strength --dither-space --hue-keep --keep-thin` |
-| filters | `--median --kuwahara --bilateral --blur --sharpen --edges` |
+| pixels | `--size --scale --work-scale --palette --colors --palette-file --palette-colors --dither --strength --dither-space --no-serpentine --hue-keep --keep-thin` |
+| filters | `--expand-outline --median --kuwahara --bilateral --blur --sharpen --edges` |
 | style passes | `--saturate --posterize --posterize-bias --hatch --hatch-period --hatch-contour --halftone --halftone-angle --halftone-bleach --inklines --scanlines --tonemap --drop-shadow --drop-shadow-strength --drop-shadow-color` |
-| cutout/cleanup | `--bg-key --bg-color --bg-tolerance --bg-edge --outline --outline-inside --no-outline --clean-strays --no-hard-alpha --trim` |
+| cutout/cleanup | `--bg-key --bg-color --bg-tolerance --bg-edge --bg-softness --outline --outline-inside --no-outline --clean-strays --no-hard-alpha --trim` |
 | output | `--out --out-dir --upscale --sheet --sheet-out --pad --atlas --atlas-out --atlas-tag --fps --json --quiet` |
 | folders | `--batch <dir> --ext png,jpg --flat` |
 | recipes | `--preset --style --settings --sweep --list-palettes --list-presets --list-styles` |
 
 Every one of them is emitted by the app's *Command line…* dialog, and the printed
-command reproduces the preview exactly (checked for all 22 styles).
+command reproduces the preview exactly (checked for all 23 styles, every toolbar
+preset and the cutout, alpha, serpentine and outline-growth settings).
 
 ### What the CLI can read
 
@@ -715,12 +810,22 @@ along the top and left edge). It now clamps each sample, like every other filter
 - **No neural background removal.** The original ships seven matte models (U2-Net etc.).
   Here background removal is a colour-key cutout (border flood fill with tolerance, edge
   shrink/grow, feather), which is excellent for renders and sprites on flat backdrops and
-  poor for busy photographic backgrounds. `js/bgremove.js` is the place to drop in an
+  poor for busy photographic backgrounds. The fill follows a backdrop that changes colour:
+  it reads the border as runs of colour, groups them by colour, bridges the parts hidden
+  by a subject, spreads each group over the frame with a Coons patch (so a studio
+  gradient or a wall and a floor are reproduced) and stops at outlines. A radial
+  vignette gets a curved fit to the border instead. When the fill would mostly stop in
+  smooth colour rather than at an outline, as in a photo, it falls back to the
+  single-colour key instead of cutting a ragged hole. `js/bgremove.js` is the place to drop in an
   ONNX matte model if you want one — the rest of the pipeline does not care.
 - **No GPU acceleration and no macOS/Windows packaging**, and no export back to a 3D
   format — a model is a *source* here, not a destination. GIF writing is 256 colours with
   1-bit transparency, as the format is. Folder mode reads a tree but does not watch it:
   no incremental build, no per-file config.
+- **Audio is a separate tool, not part of the video export**: the audio dialog processes
+  a sound or a video's soundtrack and writes a WAV, but no export puts the pixelated
+  frames and the processed sound into one video file. Exports stay images (PNG, sheets,
+  GIF). The CLI reads and writes PCM WAV only, and the app caps a sound at 10 minutes.
 - **Video import is app-only and browser-dependent**: it samples frames, not audio, and
   cannot cut on keyframes or preserve variable frame timing. It replaces the batch (with
   a confirmation), is capped at 600 frames / 1024 px long edge / 64 MP, and only decodes
@@ -751,7 +856,7 @@ along the top and left edge). It now clamps each sample, like every other filter
 - **CLI parity covers the pipeline, not the new batch workflows**: every filter, style
   pass, cleanup and palette option has a flag, and `--settings` JSON can still override
   everything; the app's *Command line…* dialog reproduces the preview **pixel for pixel**
-  (checked for all 22 styles). Projects, video sampling, the variations grid and scene
+  (checked for all 23 styles). Projects, video sampling, the variations grid and scene
   presets are app-side features.
 - **Styles are 22 hand-authored looks**, not a generative style space: no blending two
   styles, no learned style transfer. Hatching is a fixed diagonal rule rather than
@@ -797,7 +902,15 @@ tools/jpeg.mjs              baseline JPEG decoder (Huffman, IDCT, chroma upsampl
 tools/bmp.mjs               uncompressed BMP decoder (1/4/8/16/24/32-bit)
 tools/image.mjs             sniffs the format and picks a decoder
 tools/test-pipeline.mjs     smoke test: renders fixtures through several presets into test/out
-tools/test-cli-parity.mjs   preview vs the printed command, pixel for pixel, per style
+tools/test-cli-parity.mjs   preview vs the printed command, pixel for pixel, per style and preset
+tools/test-scale.mjs        contrast downscale, pixel-grid detection (offset, no grid), border strays
+tools/test-bgremove.mjs     quick key on gradients, wall/floor and vignettes, photos untouched, edge strays
+tools/test-serve.mjs        dev server: bad escapes, paths outside the project
+tools/test-dither.mjs       shipped blue noise, memoised matching, 15-bit colour vs the PS1 rule
+tools/test-audio.mjs        WAV read/write, bit depth and rate, radio band/noise/fading, CLI --audio
+js/audio.js                 audio bitcrusher, weak-radio effect, WAV codec (no DOM)
+js/audio-tool.js            the app's audio dialog: decode, play, download
+js/audio-worker.js          runs the audio chain off the page
 tools/test-filters.mjs      the fast filters against naive reference implementations
 tools/test-images.mjs       JPEG vs Chrome's decode, BMP round-trips, sniffing, mixed folders
 demo/filters.html           the filter speed table and the median border fix
@@ -812,6 +925,8 @@ tools/test-variations.mjs   plan expansion, fixed palettes, limits, manifest
 tools/test-video.mjs        sample times, fps/frame caps, playback rate, pixel budget
 tools/test-i18n.mjs         dictionary parity, placeholders, DOM application, persistence
 tools/pack-extension.mjs    builds dist/pixelfoundry-VERSION.zip (own ZIP writer)
+test/run-browser-test.mjs   headless Chrome/Edge: capture colour, sky, Retro 32-bit, conversion worker, audio dialog
+test/find-browser.mjs       finds Chrome or Edge ($BROWSER overrides)
 test/addon-gui-path.py      drives the add-on operators the way the panel does
 test/extension-path.py      enables the installed extension and renders through it
 vendor/three/               three.js 0.169 + OrbitControls, GLTF/OBJ/STL loaders (MIT)
@@ -820,10 +935,14 @@ vendor/three/               three.js 0.169 + OrbitControls, GLTF/OBJ/STL loaders
 ## Test
 
 ```bash
-npm test               # everything below except Blender
+npm test               # everything below except Blender and the browser
 npm run test:images    # only the JPEG/BMP readers
 npm run test:filters   # only the filters, against naive reference code
 npm run test:parity    # only the command-line round-trip
+npm run test:scale     # downscale methods and stray cleanup
+npm run test:dither    # blue-noise table, 15-bit colour and the PS1 dither
+npm run test:audio     # WAV codec, bitcrusher, radio effect and --audio
+npm run test:serve     # the dev server's path handling
 npm run test:atlas     # grid + compact sheet geometry and atlas formats
 npm run test:batch     # only folder mode
 npm run test:frames    # frame ops, durations, GIF pixels, onion layers
@@ -834,6 +953,7 @@ npm run test:zip       # ZIP headers, CRC-32, central directory, caps
 npm run test:variations # variation plans and manifest
 npm run test:video     # video sampling plan and budgets
 npm run test:i18n      # dictionary and DOM translation
+npm run test:browser   # WebGL capture, 3D sky, Retro 32-bit, worker, audio from video (needs Chrome or Edge, Node 22+)
 npm run test:addon     # drives the Blender add-on (needs Blender 4.2+)
 npm run pack:install   # builds + installs the extension zip
 npm run test:extension # enables the installed extension and renders with it
@@ -841,7 +961,7 @@ npm run test:extension # enables the installed extension and renders with it
 
 Two things are checked, and both fail loudly:
 
-1. `tools/test-pipeline.mjs` renders the fixtures through every preset and all 22
+1. `tools/test-pipeline.mjs` renders the fixtures through every preset and all 23
    styles into `test/out/montage.png` / `test/out/styles.png`, and fails a style
    that comes out empty or over its palette budget.
 2. `tools/test-cli-parity.mjs` converts the portrait fixture twice per style —
@@ -874,6 +994,15 @@ Two things are checked, and both fail loudly:
 6. `npm run test:addon` registers the add-on inside Blender, loads the fox, runs
    *all clips*, *single clip*, *turntable* and *convert*, and asserts the reports,
    the sheet files, the per-clip atlas files and the panel defaults.
+7. `npm run test:browser` starts the dev server and a headless Chrome or Edge and
+   checks what Node cannot: a 3D capture returns a backdrop colour and a texel exactly
+   as three.js shows them on screen; the sky lights models from above; Retro 32-bit renders
+   at 240 lines, keeps the brightness, changes the picture with vertex snap and with
+   affine mapping each on their own, and restores the normal render exactly when
+   turned off; the app keeps one conversion worker across edits; and the audio dialog
+   opens the soundtrack of a recorded WebM (VP8 + Opus) and MP4, plays the result and
+   downloads a WAV of the right length with the tone still in it. Each check was
+   confirmed to fail when its bug is put back.
 
 Test fixtures (`test/fixtures/*.png`) come from Lorem Picsum (Unsplash licence) plus a
 procedurally drawn sprite; the sample image in `assets/` is generated, so everything in

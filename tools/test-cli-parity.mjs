@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { decodePng, encodePng } from './png.mjs';
-import { commandLineText, convertFrame, makeSettings } from '../js/pipeline.js';
+import { commandLineText, convertFrame, makeSettings, PRESETS } from '../js/pipeline.js';
 import { STYLES } from '../js/styles.js';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -52,9 +52,22 @@ function same(a, b) {
   return { same: diff === 0, why: `${diff} px differ`, diff };
 }
 
+// Styles, the toolbar presets, and settings no preset reaches: each flag the
+// printed command can carry must survive the trip.
+const cases = [
+  ...STYLES.map((style) => ({ id: style.id, settings: style.settings })),
+  ...PRESETS.map((preset) => ({ id: `preset-${preset.id}`, settings: preset.settings })),
+  { id: 'quick-key-tuned', settings: { bg: { enabled: true, mode: 'quick', tolerance: 0.2, edge: 1, softness: 0.6 } } },
+  { id: 'soft-alpha', settings: { bg: { enabled: true, mode: 'quick' }, cleanup: { hardAlpha: false } } },
+  { id: 'fs-no-serpentine', settings: { dither: { method: 'fs', serpentine: false } } },
+  { id: 'expand-outline', settings: { bg: { enabled: true, mode: 'quick' }, filters: { outline: 2 } } },
+  { id: 'contrast-scale', settings: { scaleMethod: 'contrast', palette: { mode: 'auto', count: 12 } } },
+];
+
 const failures = [];
-for (const style of STYLES) {
-  const settings = makeSettings(style.settings);
+for (const { id, settings: overrides } of cases) {
+  const settings = makeSettings(overrides);
+  const style = { id };
   // A single frame gets no shared palette: that is what both the app and the CLI
   // do, so the printed command has exactly the same inputs as the preview.
   const preview = convertFrame(source, settings, null);
@@ -93,8 +106,8 @@ for (const style of STYLES) {
 }
 
 if (failures.length) {
-  console.error(`cli parity: ${failures.length}/${STYLES.length} styles disagree with the printed command`);
+  console.error(`cli parity: ${failures.length}/${cases.length} cases disagree with the printed command`);
   for (const line of failures) console.error('  ' + line);
   process.exit(1);
 }
-console.log(`cli parity: all ${STYLES.length} styles round-trip through the printed command`);
+console.log(`cli parity: all ${cases.length} cases (${STYLES.length} styles, ${PRESETS.length} presets) round-trip through the printed command`);

@@ -1,7 +1,7 @@
 // The conversion pipeline: source frame -> pixel-art frame.
 
-import { compilePalette, quantize, extractPalette, paletteFromSamples, samplePixels } from './dither.js';
-import { downscale } from './scale.js';
+import { compilePalette, quantize, quantizeBits, extractPalette, paletteFromSamples, samplePixels } from './dither.js';
+import { downscale, snapToPixelGrid } from './scale.js';
 import { applyFilters } from './filters.js';
 import { quickKey, colorKey, addOutline, removeStrayPixels, hardAlpha, trimTransparent } from './bgremove.js';
 import { hexToRgb } from './color.js';
@@ -96,12 +96,22 @@ export function resolvePalette(settings, frame, sharedColors) {
  */
 export function convertFrame(frame, settings, sharedColors) {
   const t0 = now();
-  const { w, h } = targetSize(frame.w, frame.h, settings.targetPx);
-  const work = {
-    w: Math.max(w, Math.round(w * settings.workScale)),
-    h: Math.max(h, Math.round(h * settings.workScale)),
-  };
-  let cur = downscale(frame, work.w, work.h, 'box');
+  // Pixel Art Fixer reads the grid off the original: the box pass to the work
+  // size would blur it at any non-integer ratio. Once snapped, every pixel is
+  // one cell, so the rest of the pipeline works at that native resolution and
+  // the output is never stretched past it (that would double uneven columns).
+  const grid = settings.scaleMethod === 'pixelart' ? snapToPixelGrid(frame) : null;
+  const snapped = grid && grid.found ? grid.img : null;
+  const source = snapped || frame;
+  const { w, h } = targetSize(source.w, source.h, settings.targetPx);
+  const work = snapped
+    ? { w: snapped.w, h: snapped.h }
+    : {
+      w: Math.max(w, Math.round(w * settings.workScale)),
+      h: Math.max(h, Math.round(h * settings.workScale)),
+    };
+  const finalMethod = grid ? (snapped ? 'nearest' : 'kcentroid') : settings.scaleMethod;
+  let cur = downscale(source, work.w, work.h, 'box');
   const tScale1 = now();
 
   if (settings.bg.enabled) {
@@ -120,11 +130,13 @@ export function convertFrame(frame, settings, sharedColors) {
   if (f.blur > 0) chain.push({ type: 'blur', radius: f.blur });
   if (f.sharpen > 0) chain.push({ type: 'sharpen', radius: 1, amount: f.sharpen });
   if (f.edges > 0) chain.push({ type: 'edges', amount: f.edges });
-  if (settings.keepThinLines > 0) chain.push({ type: 'sharpen', radius: 1, amount: settings.keepThinLines * 1.5 });
+  // on a snapped grid every line is already one pixel wide; sharpening at that
+  // size only invents colours between neighbouring cells
+  if (settings.keepThinLines > 0 && !snapped) chain.push({ type: 'sharpen', radius: 1, amount: settings.keepThinLines * 1.5 });
   cur = applyFilters(cur, chain);
   const tFilter = now();
 
-  cur = downscale(cur, w, h, settings.scaleMethod);
+  cur = downscale(cur, w, h, finalMethod);
   const tScale2 = now();
 
   const st = settings.stylize;
@@ -135,15 +147,23 @@ export function convertFrame(frame, settings, sharedColors) {
   if (st.inklines > 0) cur = inklines(cur, st.inklines);
   const tStyle = now();
 
-  const hexColors = resolvePalette(settings, cur, sharedColors);
-  const pal = compiled(hexColors);
-  const quant = quantize(cur, pal, {
-    method: settings.dither.method,
-    strength: settings.dither.strength,
-    serpentine: settings.dither.serpentine,
-    material: settings.dither.material,
-    space: settings.dither.space,
-  });
+  // 15-bit direct colour (the PS1 framebuffer) has no palette to search: the
+  // channels drop to 5 bits. Hue keep and the dither space do not apply.
+  const direct = settings.palette.mode === 'rgb15';
+  const hexColors = direct ? [] : resolvePalette(settings, cur, sharedColors);
+  const quant = direct
+    ? quantizeBits(cur, 5, {
+      method: settings.dither.method,
+      strength: settings.dither.strength,
+      serpentine: settings.dither.serpentine,
+    })
+    : quantize(cur, compiled(hexColors), {
+      method: settings.dither.method,
+      strength: settings.dither.strength,
+      serpentine: settings.dither.serpentine,
+      material: settings.dither.material,
+      space: settings.dither.space,
+    });
   const tQuant = now();
 
   let result = { w, h, data: quant.data };
@@ -178,15 +198,39 @@ export function convertFrame(frame, settings, sharedColors) {
   };
 }
 
-/** Palette shared by every frame of an animation (avoids flicker). */
+/**
+ * The frames as `paletteForFrames` samples them: box-downscaled to the output
+ * size. Feeding these back in gives the same palette as the full sources (at
+ * that size the downscale is a copy), so a caller can keep them and skip
+ * resending hundreds of megabytes when only the colour count changes.
+ */
+export function paletteThumbnails(frames, settings) {
+  return frames.map((f) => {
+    const { w, h } = targetSize(f.w, f.h, settings.targetPx);
+    return downscale(f, w, h, 'box');
+  });
+}
+
+/**
+ * Palette shared by every frame of an animation (avoids flicker). The
+ * background key runs first, as it does in `convertFrame`, so a keyed-out
+ * backdrop does not spend palette slots on colours no frame will show.
+ */
 export function paletteForFrames(frames, settings) {
   if (settings.palette.mode !== 'auto') return null;
   const count = Math.max(2, settings.palette.count | 0);
+  const bg = settings.bg;
   const samples = [];
   for (const f of frames) {
     const { w, h } = targetSize(f.w, f.h, settings.targetPx);
-    const small = downscale(f, w, h, 'box');
-    samples.push(...samplePixels(small, Math.ceil(24000 / frames.length)));
+    let small = downscale(f, w, h, 'box');
+    if (bg.enabled) {
+      // `edge` counts work-resolution pixels; at the target size it would eat
+      // whole sprite pixels, so the sampling cut ignores it
+      const opts = { tolerance: bg.tolerance, edge: 0, softness: bg.softness, hardAlpha: false };
+      small = bg.mode === 'color' ? colorKey(small, hexToRgb(bg.color), opts) : quickKey(small, opts);
+    }
+    for (const s of samplePixels(small, Math.ceil(24000 / frames.length))) samples.push(s);
   }
   return paletteFromSamples(samples, count, { iterations: 3 });
 }
@@ -301,8 +345,9 @@ export function commandLineText(settings, input = 'in.png', output = 'out.png') 
     ['colors', settings.palette.mode === 'auto' ? settings.palette.count : null],
     ['dither', settings.dither.method],
     ['strength', settings.dither.strength !== 1 ? settings.dither.strength : null],
-    ['dither-space', settings.dither.space !== 'srgb' ? settings.dither.space : null],
-    ['hue-keep', settings.dither.material ? settings.dither.material : null],
+    // direct colour ignores both, so printing them would only add noise
+    ['dither-space', settings.palette.mode !== 'rgb15' && settings.dither.space !== 'srgb' ? settings.dither.space : null],
+    ['hue-keep', settings.palette.mode !== 'rgb15' && settings.dither.material ? settings.dither.material : null],
     // 0 is a real value here (Style "etch" disables it), so compare to the default
     ['keep-thin', settings.keepThinLines !== DEFAULTS.keepThinLines ? settings.keepThinLines : null],
     ['median', settings.filters.median || null],
@@ -311,10 +356,18 @@ export function commandLineText(settings, input = 'in.png', output = 'out.png') 
     ['blur', settings.filters.blur || null],
     ['sharpen', settings.filters.sharpen || null],
     ['edges', settings.filters.edges || null],
+    ['expand-outline', settings.filters.outline || null],
+    ['no-serpentine', settings.dither.serpentine === false ? BARE : null],
     ['bg-key', settings.bg.enabled ? settings.bg.mode : null],
-    ['bg-tolerance', settings.bg.enabled && settings.bg.mode === 'color' ? settings.bg.tolerance : null],
+    // the quick key uses the tolerance, edge and softness too, not just `color`
+    ['bg-tolerance', settings.bg.enabled && (settings.bg.mode === 'color' || settings.bg.tolerance !== DEFAULTS.bg.tolerance)
+      ? settings.bg.tolerance
+      : null],
+    ['bg-edge', settings.bg.enabled && settings.bg.edge ? settings.bg.edge : null],
+    ['bg-softness', settings.bg.enabled && settings.bg.softness !== DEFAULTS.bg.softness ? settings.bg.softness : null],
     ['bg-color', settings.bg.enabled && settings.bg.mode === 'color' ? settings.bg.color : null],
     ['clean-strays', settings.cleanup.removeStray || null],
+    ['no-hard-alpha', settings.cleanup.hardAlpha === false ? BARE : null],
     ['outline', settings.cleanup.outline.enabled ? settings.cleanup.outline.color : null],
     ['outline-inside', settings.cleanup.outline.enabled && settings.cleanup.outline.mode === 'inside' ? BARE : null],
     ['trim', settings.cleanup.trim ? BARE : null],

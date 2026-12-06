@@ -123,7 +123,7 @@ function kcentroidScale(src, sw, sh, tw, th) {
           }
         }
       }
-      // Prefer the cluster that covers most of the cell; average on a tie.
+      // Prefer the cluster that covers most of the cell; the darker one wins a tie.
       const pick = c0[3] >= c1[3] ? c0 : c1;
       out[o] = linearToByte(pick[0]);
       out[o + 1] = linearToByte(pick[1]);
@@ -134,8 +134,13 @@ function kcentroidScale(src, sw, sh, tw, th) {
   return { w: tw, h: th, data: out };
 }
 
-/** Box average + local contrast around the cell mean. */
-function contrastScale(src, sw, sh, tw, th, amount = 1) {
+/**
+ * Box average + local contrast around the cell mean. Low-contrast detail is
+ * stretched by up to `amount`; strong edges (range >= 90) are left alone.
+ * `amount` 1 would make this a plain box average.
+ */
+export const CONTRAST_AMOUNT = 1.6;
+function contrastScale(src, sw, sh, tw, th, amount = CONTRAST_AMOUNT) {
   const base = boxAverage(src, sw, sh, tw, th);
   const out = new Uint8ClampedArray(base.data);
   // Second pass: per-pixel local range (3x3 on the small image) to boost edges.
@@ -172,7 +177,23 @@ function contrastScale(src, sw, sh, tw, th, amount = 1) {
   return { w, h, data: out };
 }
 
-/** Estimate the pixel-art grid period of an already "pixelated" image. */
+// Grid contrast (on - off) / (on + off) needed before an image counts as pixel
+// art. Upscaled art scores 0.8+ even with ±24 levels of noise; every photo
+// fixture, small JPEGs included, stays below 0.6.
+const GRID_MIN_SCORE = 0.7;
+// Neighbour differences below this (summed over R, G and B) are compression or
+// sensor noise, not edges; without the floor, smooth photos and dithered
+// gradients spread weak energy that the phase search can line up.
+const GRID_NOISE_FLOOR = 24;
+// Fewer grid lines than this per axis and the phase search can find a "grid"
+// by picking the few strongest columns of anything.
+const GRID_MIN_CELLS = 4;
+
+/**
+ * Estimate the pixel-art grid of an already "pixelated" image: the period and,
+ * per axis, the phase of the first grid line. `found` is false when no period
+ * stands out (a photo or a painting), so callers can fall back to another method.
+ */
 export function detectPixelGrid(img, maxScale = 24) {
   const { w, h, data } = img;
   const colEnergy = new Float32Array(w);
@@ -182,33 +203,82 @@ export function detectPixelGrid(img, maxScale = 24) {
       const o = (y * w + x) * 4, p = ((y - 1) * w + x) * 4, q = (y * w + x - 1) * 4;
       const d = Math.abs(data[o] - data[p]) + Math.abs(data[o + 1] - data[p + 1]) + Math.abs(data[o + 2] - data[p + 2]);
       const d2 = Math.abs(data[o] - data[q]) + Math.abs(data[o + 1] - data[q + 1]) + Math.abs(data[o + 2] - data[q + 2]);
-      rowEnergy[y] += d;
-      colEnergy[x] += d2;
+      if (d > GRID_NOISE_FLOOR) rowEnergy[y] += d - GRID_NOISE_FLOOR;
+      if (d2 > GRID_NOISE_FLOOR) colEnergy[x] += d2 - GRID_NOISE_FLOOR;
     }
   }
-  const score = (arr, period) => {
-    let on = 0, off = 0, nOn = 0, nOff = 0;
-    for (let i = 0; i < arr.length; i++) {
-      if (i % period === 0) { on += arr[i]; nOn++; } else { off += arr[i]; nOff++; }
+  // Index 0 holds no edge (there is no pixel before it), so it never counts.
+  // Best phase for one axis: mean energy on the grid lines vs between them.
+  const axis = (arr, period) => {
+    let best = { phase: 0, on: 0, off: 0, score: -Infinity };
+    for (let phase = 0; phase < period; phase++) {
+      let on = 0, off = 0, nOn = 0, nOff = 0;
+      for (let i = 1; i < arr.length; i++) {
+        if ((i - phase) % period === 0) { on += arr[i]; nOn++; } else { off += arr[i]; nOff++; }
+      }
+      if (!nOn || !nOff) continue;
+      const s = on / nOn - off / nOff;
+      if (s > best.score) best = { phase, on: on / nOn, off: off / nOff, score: s };
     }
-    return nOn && nOff ? on / nOn - off / nOff : 0;
+    return best;
   };
-  let best = 1, bestScore = -Infinity;
-  for (let p = 2; p <= Math.min(maxScale, Math.floor(w / 2)); p++) {
-    const s = score(colEnergy, p) + score(rowEnergy, p);
-    if (s > bestScore) { bestScore = s; best = p; }
+  // Score = contrast (on - off) / (on + off). A raw difference favours multiples
+  // of the true period: their phase search can pick the few strongest lines.
+  // A multiple also keeps true lines in its "off" set, which contrast punishes.
+  // Divisors of the true period tie with it on clean art (nothing between the
+  // lines either way), so a tie goes to the larger period it divides.
+  const TIE = 0.02;
+  let best = { scale: 1, score: -Infinity, offsetX: 0, offsetY: 0, found: false };
+  for (let p = 2; p <= Math.min(maxScale, Math.floor(Math.min(w, h) / GRID_MIN_CELLS)); p++) {
+    const cx = axis(colEnergy, p), cy = axis(rowEnergy, p);
+    const on = cx.on + cy.on, off = cx.off + cy.off;
+    const s = on + off > 0 ? (on - off) / (on + off) : 0;
+    const better = s > best.score + TIE || (s >= best.score - TIE && p % best.scale === 0);
+    if (better) best = { scale: p, score: s, offsetX: cx.phase, offsetY: cy.phase, found: s >= GRID_MIN_SCORE };
   }
-  return { scale: best, score: bestScore };
+  if (!best.found) return { scale: 1, score: best.score, offsetX: 0, offsetY: 0, found: false };
+  return best;
+}
+
+/** One sample per grid cell, from the cell centre: start, count and centre(i). */
+function gridCells(size, period, phase) {
+  // A sliver of at least half a cell at either end is a (cropped) cell; a
+  // thinner one is dropped.
+  const lead = phase >= period / 2;
+  const start = lead ? phase - period : phase;
+  const count = Math.max(1, Math.round((size - start) / period));
+  return { count, center: (i) => Math.min(size - 1, Math.max(0, Math.floor(start + (i + 0.5) * period))) };
+}
+
+/**
+ * Collapse pixel art that was upscaled (often by an AI model, often off by a
+ * few pixels) back onto its own grid, one output pixel per cell. Returns the
+ * source unchanged with `found: false` when there is no grid to find.
+ */
+export function snapToPixelGrid(img, maxScale = 24) {
+  const grid = detectPixelGrid(img, maxScale);
+  if (!grid.found) return { img, found: false, grid };
+  const { w, h, data } = img;
+  const cx = gridCells(w, grid.scale, grid.offsetX);
+  const cy = gridCells(h, grid.scale, grid.offsetY);
+  const out = new Uint8ClampedArray(cx.count * cy.count * 4);
+  for (let y = 0; y < cy.count; y++) {
+    const sy = cy.center(y);
+    for (let x = 0; x < cx.count; x++) {
+      const si = (sy * w + cx.center(x)) * 4, o = (y * cx.count + x) * 4;
+      out[o] = data[si]; out[o + 1] = data[si + 1]; out[o + 2] = data[si + 2]; out[o + 3] = data[si + 3];
+    }
+  }
+  return { img: { w: cx.count, h: cy.count, data: out }, found: true, grid };
 }
 
 function pixelArtFix(src, sw, sh, tw, th) {
-  const { scale } = detectPixelGrid({ w: sw, h: sh, data: src });
-  // Snap the detected grid onto the requested output size.
-  const snappedW = Math.max(1, Math.round(sw / scale));
-  const snappedH = Math.max(1, Math.round(sh / scale));
-  const aligned = nearestScale(src, sw, sh, snappedW, snappedH);
-  if (snappedW === tw && snappedH === th) return aligned;
-  return nearestScale(aligned.data, snappedW, snappedH, tw, th);
+  const snapped = snapToPixelGrid({ w: sw, h: sh, data: src });
+  // No grid: this is not pixel art, so do what the default method would.
+  if (!snapped.found) return kcentroidScale(src, sw, sh, tw, th);
+  const aligned = snapped.img;
+  if (aligned.w === tw && aligned.h === th) return aligned;
+  return nearestScale(aligned.data, aligned.w, aligned.h, tw, th);
 }
 
 export function downscale(img, tw, th, method = 'kcentroid') {

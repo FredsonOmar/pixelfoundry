@@ -8,7 +8,7 @@ import {
 } from './pipeline.js';
 import { rgbToHex } from './color.js';
 import { STYLES } from './styles.js';
-import { encodeGif } from './gif.js';
+import { encodeGif, gifColourInfo } from './gif.js';
 import {
   ATLAS_FORMATS, buildAtlas, packFrames, sheetLayout, suggestSheetColumns,
 } from './atlas.js';
@@ -83,6 +83,8 @@ function saveOnion() {
 }
 
 let sharedPaletteCache = { key: '', colors: null };
+// the batch at output size, kept by the palette worker job (see sharedPaletteForFrames)
+let paletteThumbCache = { key: '', thumbs: null };
 // Index of the thumbnail currently being dragged by this page. External drags
 // (files, text from another app) leave it null and must never reorder frames.
 let frameDragIndex = null;
@@ -1348,12 +1350,12 @@ function laneWorker(lane) {
   return lane.worker;
 }
 
-/** Convert one frame on the given lane. Always returns a promise. */
-function convertOn(lane, frame, settings, shared) {
+/** Run one job on the lane's worker, or `fallback` on this thread without one. */
+function postJob(lane, message, fallback) {
   const worker = laneWorker(lane);
   if (!worker) {
     try {
-      return Promise.resolve(convertFrame(frame, settings, shared));
+      return Promise.resolve(fallback());
     } catch (error) {
       return Promise.reject(error);
     }
@@ -1361,17 +1363,28 @@ function convertOn(lane, frame, settings, shared) {
   const id = ++lane.seq;
   return new Promise((resolve, reject) => {
     lane.pending.set(id, { resolve, reject });
-    worker.postMessage({ id, frame: { w: frame.w, h: frame.h, data: frame.data }, settings, shared });
+    worker.postMessage({ id, ...message });
   });
 }
 
-/** Drop whatever the lane is computing: terminate and let the next call respawn. */
+/** Convert one frame on the given lane. Always returns a promise. */
+function convertOn(lane, frame, settings, shared) {
+  return postJob(lane, { frame: { w: frame.w, h: frame.h, data: frame.data }, settings, shared },
+    () => convertFrame(frame, settings, shared));
+}
+
+/**
+ * Drop whatever the lane is computing: terminate and let the next call respawn.
+ * An idle worker is kept, because a respawn reloads every module and rebuilds
+ * the caches. `undefined` (not `null`, which means "no Worker support, use the
+ * main thread") is what makes `laneWorker` spawn a fresh one.
+ */
 function cancelLane(lane) {
-  if (!lane.worker) return;
+  if (!lane.worker || !lane.pending.size) return;
   lane.pending.forEach((job) => job.reject(new Error('cancelled')));
   lane.pending.clear();
   lane.worker.terminate();
-  lane.worker = null;
+  lane.worker = undefined;
 }
 
 function convertAsync(frame, settings, shared) {
@@ -1394,14 +1407,60 @@ function scheduleProcess(immediate = false) {
   processTimer = setTimeout(processNow, 80);
 }
 
+/**
+ * The batch's shared palette, as a promise. On a long batch it takes seconds,
+ * so it runs on the live lane: the page stays responsive, and the next edit
+ * cancels it together with the conversion that was waiting for it.
+ */
 function sharedPaletteForFrames() {
   if (!(state.settings.palette.mode === 'auto' && state.settings.sharedPalette)) return null;
   if (state.frames.length < 2) return null;
-  const key = `${state.stamp}|${state.settings.targetPx}|${state.settings.palette.count}|${state.frames.length}`;
-  if (sharedPaletteCache.key !== key) {
-    sharedPaletteCache = { key, colors: paletteForFrames(state.frames, state.settings) };
+  const key = sharedPaletteKey(state.frames, state.settings);
+  // Callers cancel the live lane first, so a build still running from an earlier
+  // edit is dead by now even with the same key: only a finished one is reused.
+  if (sharedPaletteCache.key !== key || !sharedPaletteCache.done) {
+    const frames = state.frames;
+    const settings = state.settings;
+    // The full sources are copied into the worker on every post, which blocks
+    // this thread (~200 MB for 120 HD frames). The worker hands back the frames
+    // at output size once; later builds for the same frames and size send those.
+    const thumbKey = `${state.stamp}|${state.frames.length}|${settings.targetPx}`;
+    const thumbs = paletteThumbCache.key === thumbKey ? paletteThumbCache.thumbs : null;
+    const entry = { key, colors: null, done: false };
+    entry.colors = postJob(
+      liveLane,
+      {
+        type: 'palette',
+        frames: thumbs || frames.map((f) => ({ w: f.w, h: f.h, data: f.data })),
+        settings,
+        keepThumbs: !thumbs,
+      },
+      () => ({ colors: paletteForFrames(frames, settings) }),
+    ).then((result) => {
+      if (result.thumbs) paletteThumbCache = { key: thumbKey, thumbs: result.thumbs };
+      return result.colors;
+    });
+    entry.colors.then((colors) => { entry.done = true; entry.value = colors; }, () => {});
+    sharedPaletteCache = entry;
   }
   return sharedPaletteCache.colors;
+}
+
+/**
+ * The finished shared palette for these frames and settings, if the preview
+ * already built it; null otherwise. Export uses it so the file matches the
+ * preview without rebuilding the palette on this thread.
+ */
+function finishedSharedPalette(frames, settings) {
+  if (frames !== state.frames || !sharedPaletteCache.done) return null;
+  return sharedPaletteCache.key === sharedPaletteKey(frames, settings) ? sharedPaletteCache.value.slice() : null;
+}
+
+/** What the shared palette depends on; the background key shapes which colours get sampled. */
+function sharedPaletteKey(frames, settings) {
+  const bg = settings.bg;
+  const bgKey = bg.enabled ? `${bg.mode}:${bg.tolerance}:${bg.softness}:${bg.color}` : 'off';
+  return `${state.stamp}|${settings.targetPx}|${settings.palette.count}|${frames.length}|${bgKey}`;
 }
 
 /**
@@ -1423,15 +1482,18 @@ async function processNow() {
     return;
   }
   const settings = imageProcessingSettings();
-  const shared = state.mode === '3d' ? pinnedPalette() : sharedPaletteForFrames();
   const cur = state.frames[state.index];
   if (!cur) return;
   const t0 = performance.now();
   lastProcessAt = t0;
   state.busy = true;
   cancelLane(liveLane);             // this edit replaces whatever was running
+  let shared;
   let result;
   try {
+    // after the cancel: the palette build runs on the lane just cleared
+    shared = state.mode === '3d' ? pinnedPalette() : await sharedPaletteForFrames();
+    if (id !== processingId) return;
     result = await convertOn(liveLane, cur, settings, shared);
   } catch (err) {
     // a superseded job must not touch shared state: the newer job owns `busy`
@@ -1513,6 +1575,8 @@ async function ensureScene() {
       s.controls.enabled = state.mode === '3d';
       s.controls.addEventListener('change', onOrbitChange);
       s.controls.addEventListener('start', markScenePresetCustom);
+      // the panel can be set before the scene exists (it loads on first use)
+      s.setPsx(psxControls());
       scene3d = s;
       return s;
     })().catch((error) => {
@@ -1608,7 +1672,30 @@ function currentScenePreset(name) {
     backdrop: { mode: $('#backdrop-mode').value, color: $('#backdrop-color').value },
     size: renderSize(),
     shadow: $('#shadow3d').checked,
+    psx: psxControls(),
   });
+}
+
+/** The PS1 mode as the 3D panel shows it. */
+function psxControls() {
+  return {
+    enabled: $('#psx3d').checked,
+    res: Number($('#psx3d-res').value) || 240,
+    tex: Number($('#psx3d-tex').value),
+    snap: Number($('#psx3d-snap').value),
+    affine: Number($('#psx3d-affine').value),
+    fog: Number($('#psx3d-fog').value),
+  };
+}
+
+function showPsxControls(psx) {
+  $('#psx3d').checked = psx.enabled;
+  $('#psx3d-res').value = String(psx.res);
+  $('#psx3d-tex').value = String(psx.tex);
+  $('#psx3d-snap').value = String(psx.snap);
+  $('#psx3d-affine').value = String(psx.affine);
+  $('#psx3d-fog').value = String(psx.fog);
+  $('#psx3d-options').hidden = !psx.enabled;
 }
 
 function localizedScenePresetError(error) {
@@ -1680,6 +1767,9 @@ function applyScenePreset(name) {
   scene3d.setLighting(preset.light);
   scene3d.setBackdrop(preset.backdrop.mode, preset.backdrop.color);
   scene3d.setShadow(preset.shadow);
+  // a preset brings the render back as saved; the pixel settings stay as they are
+  scene3d.setPsx(preset.psx);
+  showPsxControls(preset.psx);
   scene3d.setSize(preset.size, preset.size);
   $('#light-preset').value = preset.light;
   $('#backdrop-mode').value = preset.backdrop.mode;
@@ -3070,6 +3160,7 @@ function describeSettings(s) {
   const bits = [];
   if (s.palette?.mode === 'auto') bits.push(`auto ${s.palette.count || 16} colours`);
   else if (s.palette?.mode === 'preset') bits.push(s.palette.id);
+  else if (s.palette?.mode === 'rgb15') bits.push('15-bit');
   if (s.dither?.method && s.dither.method !== 'none') bits.push(s.dither.method);
   if (s.scaleMethod) bits.push(s.scaleMethod);
   if (s.targetPx) bits.push(`${s.targetPx}px`);
@@ -3259,7 +3350,16 @@ function openExport() {
         }));
       if (atlas !== 'none') parts.push(tr('Atlas: {format}.', { format: atlas }));
     }
-    if (format === 'gif') parts.push(tr('GIF at {fps} fps ({ms} ms/frame).', { fps: state.fps, ms: Math.round(1000 / state.fps) }));
+    if (format === 'gif') {
+      parts.push(tr('GIF at {fps} fps ({ms} ms/frame).', { fps: state.fps, ms: Math.round(1000 / state.fps) }));
+      // the converted frames on hand tell whether one GIF palette holds them;
+      // 15-bit colour (the PS1 style) usually does not
+      const ready = state.frames.map((_, i) => state.results.get(i)).filter(Boolean);
+      const info = ready.length ? gifColourInfo(ready) : null;
+      if (info && info.reduced) {
+        parts.push(tr('These frames use {n} colours; a GIF holds 256, so the export picks the 256 that fit best. Use PNG to keep every colour.', { n: info.colours }));
+      }
+    }
     note.textContent = parts.join(' ');
   };
   body.querySelector('#exp-scale').addEventListener('change', updateNote);
@@ -3324,7 +3424,8 @@ function captureExportSnapshot({ withPalette = true, frames: sourceFrames = stat
     if (pinned) {
       shared = pinned.slice();
     } else if (withPalette && settings.palette.mode === 'auto' && settings.sharedPalette && frames.length > 1) {
-      shared = paletteForFrames(frames, settings);
+      // the preview's palette when it is current; otherwise build it here
+      shared = finishedSharedPalette(sourceFrames, settings) || paletteForFrames(frames, settings);
     }
     const safeIndex = clamp(index, 0, Math.max(0, frames.length - 1));
     const results = new Map(state.results);
@@ -4072,6 +4173,20 @@ function setupButtons() {
   $('#btn-save-project').addEventListener('click', saveProject);
   $('#btn-open-project').addEventListener('click', () => $('#project-input').click());
   $('#btn-video').addEventListener('click', () => $('#video-input').click());
+  $('#btn-audio').addEventListener('click', () => $('#audio-input').click());
+  $('#audio-input').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    // loaded on first use, like the 3D scene: the image workflow never pays for it
+    const { openAudioTool } = await import('./audio-tool.js');
+    await openAudioTool(file, {
+      openModal, closeModal, button, download, tr, applyTranslations,
+      notice: (message, kind) => showAppNotice(message, { kind }),
+      setCleanup: (fn) => { modalCleanup = fn; },
+      storage: globalThis.localStorage,
+    });
+  });
   $('#video-input').addEventListener('change', (e) => {
     const file = e.target.files[0];
     e.target.value = '';
@@ -4265,6 +4380,43 @@ function setupButtons() {
     pinPalette = null;
     refreshLive();
   });
+  $('#psx3d').addEventListener('change', (e) => {
+    $('#psx3d-options').hidden = !e.target.checked;
+    if (!scene3d) return;
+    markScenePresetCustom();
+    scene3d.setPsx({ enabled: e.target.checked });
+    // the render alone wobbles; the 15-bit colour and the console's dither
+    // come from the pixel pipeline, so turning the mode on brings both
+    if (e.target.checked) {
+      const style = STYLES.find((s) => s.id === 'ps1');
+      if (style) {
+        setSettings(makeSettings(style.settings));
+        showAppNotice(tr('Retro 32-bit style applied. Ctrl+Z undoes it.'), { kind: 'info' });
+      }
+    }
+    pinPalette = null;
+    refreshLive();
+  });
+  $('#psx3d-res').addEventListener('change', (e) => {
+    if (!scene3d) return;
+    markScenePresetCustom();
+    scene3d.setPsx({ res: Number(e.target.value) });
+    refreshLive();
+  });
+  $('#psx3d-tex').addEventListener('change', (e) => {
+    if (!scene3d) return;
+    markScenePresetCustom();
+    scene3d.setPsx({ tex: Number(e.target.value) });
+    refreshLive();
+  });
+  for (const [id, key] of [['#psx3d-snap', 'snap'], ['#psx3d-affine', 'affine'], ['#psx3d-fog', 'fog']]) {
+    $(id).addEventListener('input', (e) => {
+      if (!scene3d) return;
+      markScenePresetCustom();
+      scene3d.setPsx({ [key]: Number(e.target.value) });
+      refreshLive();
+    });
+  }
   $('#btn-turnaround').addEventListener('click', () => captureTurnaround(8));
   $('#btn-addview').addEventListener('click', addThisView);
   $('#btn-clip-capture').addEventListener('click', captureClip);
