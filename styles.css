@@ -430,6 +430,10 @@ textarea.code {
   color: var(--text);
 }
 .note { color: var(--muted); font-size: 11.5px; }
+.grid2 .clip-field, .grid2 .note { grid-column: 1 / -1; }
+.grid2 .clip-field[hidden] { display: none; }
+.clip-field textarea.code { min-height: 64px; }
+#clip-error { color: #ffacac; }
 
 .custom-palette { display: flex; flex-wrap: wrap; gap: 6px; }
 .custom-palette .chip { position: relative; width: 30px; height: 30px; border-radius: 5px; border: 1px solid #0006; }

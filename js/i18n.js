@@ -670,6 +670,14 @@ const MESSAGES = {
     pt: 'Grade {cols} × {rows}, folha {w} × {h} px, {pad} px de espaço.',
   },
   'Atlas: {format}.': { en: 'Atlas: {format}.', pt: 'Atlas: {format}.' },
+  'Animations (optional)': { en: 'Animations (optional)', pt: 'Animações (opcional)' },
+  'Animations: {n}.': { en: 'Animations: {n}.', pt: 'Animações: {n}.' },
+  'One unique name per line. Frames start at 1. Only for this export.': {
+    en: 'One unique name per line. Frames start at 1. Only for this export.', pt: 'Um nome diferente por linha. Os quadros começam em 1. Vale só para esta exportação.',
+  },
+  'Line {line}: use a unique name and a range from 1 to {n}.': {
+    en: 'Line {line}: use a unique name and a range from 1 to {n}.', pt: 'Linha {line}: use um nome único e um intervalo entre 1 e {n}.',
+  },
   'One cycle: {ms} ms.': { en: 'One cycle: {ms} ms.', pt: 'Um ciclo: {ms} ms.' },
 };
 

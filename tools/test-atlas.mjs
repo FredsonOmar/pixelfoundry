@@ -5,6 +5,8 @@
 //
 //   node tools/test-atlas.mjs
 import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import * as atlasApi from '../js/atlas.js';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { decodePng, encodePng } from './png.mjs';
@@ -28,6 +30,21 @@ for (const [count, cap, expected] of [[1, 8, 1], [2, 8, 2], [6, 8, 3], [16, 8, 4
 }
 
 const frames = [{ w: 16, h: 12 }, { w: 10, h: 12 }, { w: 16, h: 8 }];
+const tags = atlasApi.parseAnimationRanges?.('Idle: 1-2\n\n Corrida: 3-3', 3);
+assert.deepEqual(tags, [
+  {name:'Idle', from:0, to:1, direction:'forward'},
+  {name:'Corrida', from:2, to:2, direction:'forward'},
+]);
+assert.deepEqual(atlasApi.parseAnimationRanges('  ', 3), []);
+for (const text of ['x: 1-4','x: 0-2','x: 3-2','x: 1-2\nx: 3-3',': 1-2','oops']) {
+  assert.throws(() => atlasApi.parseAnimationRanges(text, 3), {code:'INVALID_ANIMATION_RANGE'});
+}
+for (const format of ATLAS_FORMATS) {
+  const opts = {frames, layout:sheetLayout(frames), format, tag:'walk'};
+  assert.deepEqual(buildAtlas({...opts, tags}).meta.frameTags, tags);
+  const legacy = buildAtlas({...opts, tags:[]}).meta;
+  assert.equal(format === 'json' ? legacy.tag : legacy.frameTags[0].name, 'walk');
+}
 const timed = frames.map((f,i) => ({...f, duration: [60,250,null][i]}));
 for (const format of ATLAS_FORMATS) {
   const atlas = buildAtlas({ frames: timed, layout: sheetLayout(timed), fps: 10, format });

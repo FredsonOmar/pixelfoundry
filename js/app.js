@@ -10,7 +10,7 @@ import { rgbToHex } from './color.js';
 import { STYLES } from './styles.js';
 import { encodeGif, gifColourInfo } from './gif.js';
 import {
-  ATLAS_FORMATS, buildAtlas, packFrames, sheetLayout, suggestSheetColumns,
+  ATLAS_FORMATS, buildAtlas, packFrames, parseAnimationRanges, sheetLayout, suggestSheetColumns,
 } from './atlas.js';
 import { assertExportBitmap, assertGifExportFrames } from './export-limits.js';
 import { advanceTimedPlayback } from './playback.js';
@@ -3322,13 +3322,36 @@ function openExport() {
     <label><span data-i18n="File name">File name</span>
       <input id="exp-name" type="text" value="pixelfoundry" />
     </label>
+    <label class="clip-field" hidden>
+      <span data-i18n="Animations (optional)">Animations (optional)</span>
+      <textarea class="code" rows="2" id="exp-clips" maxlength="56000" placeholder="Idle: 1-4&#10;Run: 5-8" aria-describedby="clip-help clip-error"></textarea>
+      <span id="clip-help" data-i18n="One unique name per line. Frames start at 1. Only for this export."></span>
+      <span id="clip-error" role="alert"></span>
+    </label>
   `;
   applyTranslations(body);
   body.querySelector('#exp-cols').value = String(suggestSheetColumns(state.frames.length, 8));
   const note = document.createElement('div');
   note.className = 'note';
   body.append(note);
+  const clips = body.querySelector('#exp-clips');
+  const clipError = body.querySelector('#clip-error');
+  let tags = [];
+  function validateClips() {
+    const enabled = body.querySelector('#exp-format').value === 'sheet' && body.querySelector('#exp-atlas').value !== 'none';
+    clips.parentElement.hidden = !enabled;
+    clips.disabled = !enabled;
+    try {
+      tags = parseAnimationRanges(enabled ? clips.value : '', state.frames.length);
+      clipError.textContent = '';
+    } catch (error) {
+      clipError.textContent = tr('Line {line}: use a unique name and a range from 1 to {n}.', { line: error.line, n: state.frames.length });
+    }
+    clips.setAttribute('aria-invalid', String(!!clipError.textContent));
+    return !clipError.textContent;
+  }
   const updateNote = () => {
+    exportButton.disabled = !validateClips();
     const r = activeResult();
     if (!r) { note.textContent = tr('Load an image first.'); return; }
     const s = Number(body.querySelector('#exp-scale').value) || 1;
@@ -3349,6 +3372,7 @@ function openExport() {
           cols: columns, rows, w: (r.w + pad) * columns * s, h: (r.h + pad) * rows * s, pad: pad * s,
         }));
       if (atlas !== 'none') parts.push(tr('Atlas: {format}.', { format: atlas }));
+      if (tags.length && !exportButton.disabled) parts.push(tr('Animations: {n}.', { n: tags.length }));
     }
     if (format === 'gif' || (format === 'sheet' && atlas !== 'none')) {
       parts.push(tr('One cycle: {ms} ms.', { ms: animationDurationMs(state.frames, state.fps, format === 'gif') }));
@@ -3381,15 +3405,9 @@ function openExport() {
   body.querySelector('#exp-pad').addEventListener('input', updateNote);
   body.querySelector('#exp-cols').addEventListener('input', updateNote);
   body.querySelector('#exp-maxwidth').addEventListener('input', updateNote);
-  syncSheetFields();
-
-  openModal('Export', body, null);
-  modalRefresh = updateNote;
-  updateNote();
-  const footer = $('#modal-footer');
-  footer.append(
-    button('Cancel', closeModal),
-    button('Export', async () => {
+  clips.addEventListener('input', updateNote);
+  const exportButton = button('Export', async () => {
+      if (!validateClips()) { updateNote(); return; }
       const scale = Number($('#exp-scale').value);
       const format = $('#exp-format').value;
       const name = safeExportName($('#exp-name').value);
@@ -3399,13 +3417,16 @@ function openExport() {
       const maxWidth = Number($('#exp-maxwidth').value) || 2048;
       closeModal();
       try {
-        await doExport({ scale, format, name, cols: Number($('#exp-cols').value) || 8, pad, atlas, packing, maxWidth });
+        await doExport({ scale, format, name, cols: Number($('#exp-cols').value) || 8, pad, atlas, packing, maxWidth, tags });
       } catch (error) {
         console.error(error);
         showAppNotice(tr('Export failed: {message}', { message: localizedExportError(error) || tr('Could not generate the file.') }), { kind: 'error' });
       }
-    }, 'btn primary'),
-  );
+    }, 'btn primary');
+  syncSheetFields();
+  openModal('Export', body, null);
+  modalRefresh = updateNote;
+  $('#modal-footer').append(button('Cancel', closeModal), exportButton);
 }
 
 function captureExportSnapshot({ withPalette = true, frames: sourceFrames = state.frames, index = state.index, settings: sourceSettings = imageProcessingSettings(), fps = state.fps, loop = state.loop } = {}) {
@@ -3468,7 +3489,7 @@ async function exportFrameResult(snapshot, index) {
   return result;
 }
 
-async function doExport({ scale, format, name, cols, pad = 0, atlas = 'none', packing = 'grid', maxWidth = 2048 }) {
+async function doExport({ scale, format, name, cols, pad = 0, atlas = 'none', packing = 'grid', maxWidth = 2048, tags = [] }) {
   if (!state.frames.length) return;
   clearTimeout(noticeTimer);
   $('#app-notice').replaceChildren();
@@ -3564,6 +3585,7 @@ async function doExport({ scale, format, name, cols, pad = 0, atlas = 'none', pa
       scale,
       fps: snapshot.fps,
       tag: atlas === 'json' ? null : 'animation',
+      tags,
       uniqueNames: true,
     });
     setTimeout(() => {

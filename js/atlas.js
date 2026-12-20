@@ -9,6 +9,25 @@ import { normalizeDuration } from './frames.js';
 
 export const ATLAS_FORMATS = ['json', 'phaser', 'texturepacker'];
 
+// Human-facing ranges are one-based and inclusive. Atlas indices start at zero.
+export function parseAnimationRanges(text, count) {
+  const tags = [];
+  const names = new Set();
+  for (const [i, line] of text.split(/\r?\n/).entries()) {
+    if (!line.trim()) continue;
+    const match = /^([^:]{1,80}):\s*(\d+)\s*-\s*(\d+)$/.exec(line.trim());
+    const name = match?.[1].trim();
+    const from = Number(match?.[2]);
+    const to = Number(match?.[3]);
+    if (!name || names.has(name) || from < 1 || to < from || to > count) {
+      throw atlasError('Invalid animation range', 'INVALID_ANIMATION_RANGE', { line: i + 1 });
+    }
+    names.add(name);
+    tags.push({ name, from: from - 1, to: to - 1, direction: 'forward' });
+  }
+  return tags;
+}
+
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 function atlasError(message, code, extra) {
@@ -220,6 +239,7 @@ export function buildAtlas({
   scale = 1,
   fps = 12,
   tag = null,
+  tags = [],
   uniqueNames = false,
 }) {
   const placed = placeFrames(frames, layout, scale, uniqueNames);
@@ -240,6 +260,7 @@ export function buildAtlas({
     duration: durations[p.index],
   }));
   const packed = !!layout.compact;
+  const frameTags = tags.length ? tags : tag ? [{ name: tag, from: 0, to: placed.length - 1, direction: 'forward' }] : [];
 
   const baseMeta = {
     app: 'PixelFoundry',
@@ -271,7 +292,7 @@ export function buildAtlas({
           ...(customTiming ? { duration: e.duration } : {}),
         },
       ])),
-      meta: { ...baseMeta, frameTags: tag ? [{ name: tag, from: 0, to: placed.length - 1, direction: 'forward' }] : [] },
+      meta: { ...baseMeta, frameTags },
     };
   }
 
@@ -281,7 +302,7 @@ export function buildAtlas({
       meta: {
         ...baseMeta,
         smartupdate: '',
-        frameTags: tag ? [{ name: tag, from: 0, to: placed.length - 1, direction: 'forward' }] : [],
+        frameTags,
       },
     };
   }
@@ -292,7 +313,8 @@ export function buildAtlas({
       cellSize: cell,
       sheet: size,
       frameMs: ms,
-      tag,
+      tag: tags.length ? null : tag,
+      ...(tags.length ? { frameTags } : {}),
     },
     frames: placed.map((p) => ({
       name: p.name,
