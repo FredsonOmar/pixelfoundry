@@ -49,7 +49,7 @@ const state = {
   index: 0,
   settings: loadSettings(),
   results: new Map(),
-  compare: true,
+  compare: false,
   split: 0.5,
   zoomMode: 'fit',
   zoom: 1,
@@ -1295,7 +1295,7 @@ function afterFramesChanged() {
   }
   renderFilmstrip();
   updateFacts();
-  $('#empty').style.display = state.frames.length ? 'none' : 'flex';
+  updateEmptyState();
   processNow();
 }
 
@@ -2039,6 +2039,7 @@ async function setMode3d(on) {
   // An image batch still decoding must not land in a different mode.
   cancelActiveImport();
   if (on) cancelAutosave();
+  $('#sidebar').scrollTop = 0;
   state.mode = mode;
   $('#btn-mode-image').setAttribute('aria-pressed', String(!on));
   $('#btn-mode-3d').setAttribute('aria-pressed', String(on));
@@ -2119,6 +2120,11 @@ async function setMode3d(on) {
 
 function updateEmptyState() {
   const empty = $('#empty');
+  const loaded = state.frames.length > 0;
+  $('#app').classList.toggle('is-empty', !loaded);
+  const modes = $('.seg');
+  const host = loaded ? $('.stage-toolbar') : $('.drop-area');
+  if (modes.parentNode !== host) host.prepend(modes);
   if (state.frames.length) {
     empty.style.display = 'none';
     return;
@@ -2193,7 +2199,7 @@ function refreshZoomLabel(scale) {
   const result = activeResult();
   if (scale == null && result) scale = currentScale(result);
   const percent = scale == null ? '—' : `${Math.round(scale * 100)}%`;
-  $('#zoom-label').textContent = state.zoomMode === 'fit' ? tr('fit') : percent;
+  $('#zoom-label').textContent = state.zoomMode === 'fit' ? tr('Fit') : percent;
   if (result) $('#st-zoom').textContent = state.zoomMode === 'fit' ? `${tr('fit')} ${percent}` : percent;
 }
 
@@ -2316,7 +2322,7 @@ function resultCanvas(result) {
 
 function renderMini() {
   const result = activeResult();
-  if (!result) { $('#preview11').classList.remove('on'); return; }
+  if (!result || $('#preview11').hidden) { $('#preview11').classList.remove('on'); return; }
   const scale = Math.max(1, Math.min(3, Math.floor(168 / Math.max(result.w, result.h))));
   const box = $('#preview11');
   box.classList.add('on');
@@ -2344,6 +2350,7 @@ function updateStatus(ms) {
   const method = SCALE_METHODS.find((m) => m.id === state.settings.scaleMethod);
   $('#st-method').textContent = method ? method.name.split(' ')[0] : '—';
   $('#st-time').textContent = r ? `${Math.round(ms || r.timings.total)} ms` : '—';
+  if (state.settings.palette.mode === 'auto') renderPaletteSwatches();
   renderMini();
 }
 
@@ -4227,26 +4234,38 @@ function setupPlayback() {
 
 function setupButtons() {
   $('#btn-open').addEventListener('click', () => openImagePicker('replace'));
-  $('#btn-open2').addEventListener('click', () => openImagePicker('replace'));
   $('#btn-empty-open').addEventListener('click', () => {
     if (state.mode === '3d') $('#model-input').click();
     else openImagePicker('replace');
   });
   $('#btn-folder').addEventListener('click', () => $('#folder-input').click());
   $('#btn-paste').addEventListener('click', pasteFromClipboard);
-  $('#btn-paste2').addEventListener('click', pasteFromClipboard);
   $('#btn-add').addEventListener('click', () => openImagePicker('add'));
-  $('#btn-add2').addEventListener('click', () => openImagePicker('add'));
   $('#btn-sample').addEventListener('click', loadSample);
   $('#btn-empty-sample').addEventListener('click', () => state.mode === '3d' ? loadSampleModel() : loadSample());
-  const more = $('.more');
+  // A disclosure can contain fields. Keep it open while editing or zooming.
   document.addEventListener('click', (event) => {
-    if (!more.contains(event.target) || event.target.closest('button')) more.open = false;
+    for (const menu of $$('.more[open]')) {
+      if (!menu.contains(event.target)) {
+        menu.open = false;
+      } else if (event.target.closest('button') &&
+          !menu.matches('.playback-menu') && !event.target.closest('.reorder, .zoom-steps')) {
+        if (menu.contains(document.activeElement)) menu.querySelector('summary').focus();
+        menu.open = false;
+      }
+    }
   });
-  more.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
-      more.open = false;
-      more.querySelector('summary').focus();
+  document.addEventListener('focusin', (event) => {
+    for (const menu of $$('.more[open]')) {
+      if (!menu.contains(event.target)) menu.open = false;
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    const menu = $('.more[open]');
+    if (menu) {
+      menu.open = false;
+      menu.querySelector('summary').focus();
     }
   });
   $('#btn-save-project').addEventListener('click', saveProject);
@@ -4323,6 +4342,10 @@ function setupButtons() {
     renderFilmstrip();
     render();
     showAppNotice(value ? tr('Duration of {ms} ms applied to {n} frames.', { ms: value, n: state.frames.length }) : tr('All frames use the global fps again.'), { kind: 'info' });
+  });
+  $('#show-mini').addEventListener('change', (event) => {
+    $('#preview11').hidden = !event.target.checked;
+    renderMini();
   });
   $('#btn-compare').addEventListener('click', () => setCompare(!state.compare));
   $('#btn-zoom-in').addEventListener('click', () => zoomBy(1.25));
@@ -4518,9 +4541,12 @@ function setupButtons() {
 }
 
 function setupResize() {
+  // Resizing clears the canvas. Paint before the browser presents the new
+  // layout, including when the second frame makes the timeline appear.
   const ro = new ResizeObserver(() => {
     resizeCanvas();
-    render();
+    refreshZoomLabel();
+    draw();
   });
   ro.observe(view.parentElement);
   document.addEventListener('visibilitychange', () => {
@@ -4540,17 +4566,10 @@ function setupLanguage() {
   for (const language of LANGUAGES) {
     const option = document.createElement('option');
     option.value = language.id;
+    option.textContent = language.label;
     option.setAttribute('aria-label', language.label);
     select.append(option);
   }
-  const compact = window.matchMedia('(max-width: 650px)');
-  function labelLanguages() {
-    LANGUAGES.forEach(({ id, label }, i) => {
-      select.options[i].textContent = compact.matches ? id.slice(0, 2).toUpperCase() : label;
-    });
-  }
-  labelLanguages();
-  compact.addEventListener('change', labelLanguages);
   select.value = normalizeLanguage(getLanguage());
   select.addEventListener('change', () => setLanguage(select.value));
   applyTranslations();

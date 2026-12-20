@@ -7,8 +7,7 @@
 <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-<div class="app" id="app">
-  <div id="app-notice" class="app-notice" role="status" aria-live="polite" hidden></div>
+<div class="app is-empty" id="app">
   <header class="topbar">
     <div class="brand">
       <svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true" shape-rendering="crispEdges">
@@ -18,182 +17,190 @@
       </svg>
       <span>PixelFoundry</span>
     </div>
-    <div class="tb-group file-tools">
-      <button class="btn" id="btn-open" title="Open image (Ctrl+O)" data-i18n-title="Open image (Ctrl+O)"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 18V5h7l2 3h9v3M3 19l3-8h16l-3 8Z"/></svg><span data-i18n="Open…">Open…</span></button>
-      <button class="btn" id="btn-save-project" title="Save project (Ctrl+S)" data-i18n-title="Save project (Ctrl+S)"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 3h13l4 4v14H4zM8 3v6h8V3M8 21v-8h9v8"/></svg><span data-i18n="Save…">Save…</span></button>
-      <details class="more">
-        <summary class="btn" aria-label="More tools" data-i18n-aria-label="More tools" title="More tools" data-i18n-title="More tools"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h.1m6.9 0h.1m6.9 0h.1"/></svg></summary>
-        <div class="more-items">
-          <button class="btn" id="btn-paste" title="Paste image (Ctrl+V)" data-i18n-title="Paste image (Ctrl+V)" data-i18n="Paste">Paste</button>
-          <button class="btn" id="btn-add" title="Add frames to the batch" data-i18n-title="Add frames to the batch" data-i18n="Add frames…">Add frames…</button>
-          <button class="btn" id="btn-cli" data-i18n="Command line…">Command line…</button>
-        </div>
-      </details>
-    </div>
+    <details class="more file-menu">
+      <summary class="btn" data-i18n="File">File</summary>
+      <div class="more-items">
+        <button class="btn" id="btn-open" title="Open image (Ctrl+O)" data-i18n-title="Open image (Ctrl+O)"><span data-i18n="Open image…">Open image…</span></button>
+        <button class="btn" id="btn-open-project" title="Open a .pixelfoundry.json project" data-i18n-title="Open a .pixelfoundry.json project" data-i18n="Open project…">Open project…</button>
+        <button class="btn" id="btn-save-project" title="Save project (Ctrl+S)" data-i18n-title="Save project (Ctrl+S)"><span data-i18n="Save project…">Save project…</span></button>
+        <hr />
+        <button class="btn" id="btn-folder" data-i18n="Open folder…">Open folder…</button>
+        <button class="btn" id="btn-paste" title="Paste image (Ctrl+V)" data-i18n-title="Paste image (Ctrl+V)" data-i18n="Paste">Paste</button>
+        <button class="btn" id="btn-video" title="Sample frames from a video" data-i18n-title="Sample frames from a video" data-i18n="Import video…">Import video…</button>
+        <button class="btn" id="btn-audio" title="Pixelate a sound or a video's soundtrack, or put it through a weak radio" data-i18n-title="Pixelate a sound or a video's soundtrack, or put it through a weak radio" data-i18n="Audio…">Audio…</button>
+        <button class="btn" id="btn-sample" data-i18n="Try the sample image">Try the sample image</button>
+        <hr />
+        <button class="btn" id="btn-cli" data-i18n="Command line…">Command line…</button>
+        <label class="language"><span data-i18n="Language">Language</span><select id="lang-select" class="btn select" title="Language" data-i18n-title="Language" aria-label="Language" data-i18n-aria-label="Language"></select></label>
+      </div>
+    </details>
     <div class="tb-group history-tools">
       <button class="btn icon" id="btn-undo" title="Undo (Ctrl+Z)" data-i18n-title="Undo (Ctrl+Z)" aria-label="Undo (Ctrl+Z)" data-i18n-aria-label="Undo (Ctrl+Z)"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5 3 11l6 6M4 11h10q7 0 7 8"/></svg></button>
       <button class="btn icon" id="btn-redo" title="Redo (Ctrl+Shift+Z)" data-i18n-title="Redo (Ctrl+Shift+Z)" aria-label="Redo (Ctrl+Shift+Z)" data-i18n-aria-label="Redo (Ctrl+Shift+Z)"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M15 5l6 6-6 6m5-6H10q-7 0-7 8"/></svg></button>
     </div>
     <div class="spacer"></div>
-    <select id="lang-select" class="btn select" title="Language" data-i18n-title="Language" aria-label="Language" data-i18n-aria-label="Language"></select>
     <button class="btn" id="btn-variations" title="Generate a ZIP with style × colour × scale variations" data-i18n-title="Generate a ZIP with style × colour × scale variations"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg><span data-i18n="Variations…">Variations…</span></button>
     <button class="btn primary" id="btn-export"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg><span data-i18n="Export">Export</span></button>
   </header>
 
   <div class="main">
     <aside class="sidebar" id="sidebar">
-      <div class="style-tools">
-        <select id="style-select" class="btn select" title="Pixel-art style" data-i18n-title="Pixel-art style">
+      <div class="essentials">
+        <div class="style-heading">
+          <label for="style-select" data-i18n="Pixel-art style">Pixel-art style</label>
+          <button class="btn" id="btn-presets" data-i18n="Presets">Presets</button>
+        </div>
+        <select id="style-select" class="btn select">
           <option value="" data-i18n="Style…">Style…</option>
         </select>
-        <button class="btn" id="btn-presets" data-i18n="Presets">Presets</button>
+        <label class="field">
+          <span data-i18n="Size (px)">Size (px)</span>
+          <input type="range" min="16" max="384" step="1" data-setting="targetPx" />
+          <input type="number" aria-label="Size (px)" data-i18n-aria-label="Size (px)" min="4" max="1024" step="1" data-mirror="targetPx" />
+        </label>
+        <label class="field" data-show="palette.mode==auto">
+          <span data-i18n="Colours">Colours</span>
+          <input type="range" min="2" max="64" step="1" data-setting="palette.count" />
+          <input type="number" aria-label="Colours" data-i18n-aria-label="Colours" min="2" max="128" step="1" data-mirror="palette.count" />
+        </label>
+        <div class="swatches" id="palette-swatches"></div>
       </div>
-      <details class="panel" id="panel-3d" hidden open>
-        <summary class="panel-title"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5m-9 5v10"/></svg><span data-i18n="3D model">3D model</span></summary>
-        <div class="row">
-          <button class="btn small" id="btn-model-open" data-i18n="Open model…">Open model…</button>
-          <button class="btn small" id="btn-model-sample" data-i18n="Try the fox">Try the fox</button>
-        </div>
-        <dl class="facts">
-          <dt data-i18n="Model">Model</dt><dd id="fact-model">—</dd>
-          <dt data-i18n="Meshes">Meshes</dt><dd id="fact-meshes">—</dd>
-          <dt data-i18n="Clip">Clip</dt><dd id="fact-clip">—</dd>
-        </dl>
-        <div class="hint" data-i18n="Drag to orbit, scroll to zoom, right-drag to pan. The render is transparent unless you pick a backdrop, so sprites come out already cut.">Drag to orbit, scroll to zoom, right-drag to pan. The render is transparent unless you pick a backdrop, so sprites come out already cut.</div>
-        <label class="field">
-          <span data-i18n="Camera">Camera</span>
-          <select id="view-preset">
-            <option value="three-quarter" data-i18n="Three-quarter">Three-quarter</option>
-            <option value="front" data-i18n="Front">Front</option>
-            <option value="side" data-i18n="Side">Side</option>
-            <option value="iso" data-i18n="Isometric">Isometric</option>
-            <option value="top" data-i18n="Top">Top</option>
-            <option value="low" data-i18n="Low angle">Low angle</option>
-          </select>
-        </label>
-        <label class="field">
-          <span data-i18n="Light">Light</span>
-          <select id="light-preset">
-            <option value="studio" data-i18n="Studio">Studio</option>
-            <option value="sunset" data-i18n="Sunset">Sunset</option>
-            <option value="neon" data-i18n="Neon">Neon</option>
-            <option value="soft" data-i18n="Soft">Soft</option>
-            <option value="flat" data-i18n="Flat">Flat</option>
-          </select>
-        </label>
-        <label class="field">
-          <span data-i18n="Backdrop">Backdrop</span>
-          <select id="backdrop-mode">
-            <option value="transparent" data-i18n="Transparent">Transparent</option>
-            <option value="color" data-i18n="Solid colour">Solid colour</option>
-          </select>
-        </label>
-        <label class="field">
-          <span data-i18n="Colour">Colour</span>
-          <input type="color" id="backdrop-color" value="#20242c" />
-        </label>
-        <label class="field">
-          <span data-i18n="Render size">Render size</span>
-          <select id="render-size">
-            <option value="256">256 px</option>
-            <option value="512" selected>512 px</option>
-            <option value="768">768 px</option>
-            <option value="1024">1024 px</option>
-          </select>
-        </label>
-        <label class="field checkbox">
-          <input type="checkbox" id="live3d" checked />
-          <span data-i18n="Live preview while orbiting">Live preview while orbiting</span>
-        </label>
-        <label class="field checkbox">
-          <input type="checkbox" id="shadow3d" />
-          <span data-i18n="Ground shadow">Ground shadow</span>
-        </label>
-        <label class="field checkbox">
-          <input type="checkbox" id="psx3d" />
-          <span data-i18n="Retro 32-bit">Retro 32-bit</span>
-        </label>
-        <div id="psx3d-options" hidden>
-          <div class="hint" data-i18n="Renders like a 32-bit console: low resolution, vertices that jump between pixels, textures that warp across polygons, light computed per vertex, small blocky textures, no smoothing. Turning it on also applies the Retro 32-bit style (Ctrl+Z undoes it).">Renders like a 32-bit console: low resolution, vertices that jump between pixels, textures that warp across polygons, light computed per vertex, small blocky textures, no smoothing. Turning it on also applies the Retro 32-bit style (Ctrl+Z undoes it).</div>
+      <div id="panel-3d" hidden>
+        <details class="panel" name="adjustments">
+          <summary class="panel-title"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7zM3 7l9 5 9-5m-9 5v10"/></svg><span data-i18n="3D model">3D model</span></summary>
+          <div class="row">
+            <button class="btn small" id="btn-model-open" data-i18n="Open model…">Open model…</button>
+            <button class="btn small" id="btn-model-sample" data-i18n="Try the fox">Try the fox</button>
+          </div>
+          <dl class="facts">
+            <dt data-i18n="Model">Model</dt><dd id="fact-model">—</dd>
+            <dt data-i18n="Meshes">Meshes</dt><dd id="fact-meshes">—</dd>
+            <dt data-i18n="Clip">Clip</dt><dd id="fact-clip">—</dd>
+          </dl>
+          <div class="hint" data-i18n="Drag to orbit, scroll to zoom, right-drag to pan. The render is transparent unless you pick a backdrop, so sprites come out already cut.">Drag to orbit, scroll to zoom, right-drag to pan. The render is transparent unless you pick a backdrop, so sprites come out already cut.</div>
+        </details>
+        <details class="panel" name="adjustments">
+          <summary class="panel-title"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg><span data-i18n="Scene">Scene</span></summary>
           <label class="field">
-            <span data-i18n="Lines">Lines</span>
-            <select id="psx3d-res">
-              <option value="240" selected>240</option>
-              <option value="192">192</option>
-              <option value="160">160</option>
-              <option value="120">120</option>
+            <span data-i18n="Camera">Camera</span>
+            <select id="view-preset">
+              <option value="three-quarter" data-i18n="Three-quarter">Three-quarter</option>
+              <option value="front" data-i18n="Front">Front</option>
+              <option value="side" data-i18n="Side">Side</option>
+              <option value="iso" data-i18n="Isometric">Isometric</option>
+              <option value="top" data-i18n="Top">Top</option>
+              <option value="low" data-i18n="Low angle">Low angle</option>
             </select>
           </label>
           <label class="field">
-            <span data-i18n="Texture size">Texture size</span>
-            <select id="psx3d-tex">
-              <option value="0" data-i18n="Original">Original</option>
-              <option value="256">256</option>
-              <option value="128" selected>128</option>
-              <option value="64">64</option>
-              <option value="32">32</option>
+            <span data-i18n="Light">Light</span>
+            <select id="light-preset">
+              <option value="studio" data-i18n="Studio">Studio</option>
+              <option value="sunset" data-i18n="Sunset">Sunset</option>
+              <option value="neon" data-i18n="Neon">Neon</option>
+              <option value="soft" data-i18n="Soft">Soft</option>
+              <option value="flat" data-i18n="Flat">Flat</option>
             </select>
           </label>
           <label class="field">
-            <span data-i18n="Vertex wobble">Vertex wobble</span>
-            <input type="range" id="psx3d-snap" min="0" max="1" step="0.05" value="1" />
+            <span data-i18n="Backdrop">Backdrop</span>
+            <select id="backdrop-mode">
+              <option value="transparent" data-i18n="Transparent">Transparent</option>
+              <option value="color" data-i18n="Solid colour">Solid colour</option>
+            </select>
           </label>
           <label class="field">
-            <span data-i18n="Texture warp">Texture warp</span>
-            <input type="range" id="psx3d-affine" min="0" max="1" step="0.05" value="1" />
+            <span data-i18n="Colour">Colour</span>
+            <input type="color" id="backdrop-color" value="#20242c" />
           </label>
           <label class="field">
-            <span data-i18n="Fog">Fog</span>
-            <input type="range" id="psx3d-fog" min="0" max="1" step="0.05" value="0" />
+            <span data-i18n="Render size">Render size</span>
+            <select id="render-size">
+              <option value="256">256 px</option>
+              <option value="512" selected>512 px</option>
+              <option value="768">768 px</option>
+              <option value="1024">1024 px</option>
+            </select>
           </label>
-        </div>
-        <label class="field">
-          <span data-i18n="Scene preset">Scene preset</span>
-          <select id="scene-preset"></select>
-        </label>
-        <div class="row">
-          <button class="btn small" id="btn-preset-save" data-i18n="Save preset">Save preset</button>
-          <button class="btn small" id="btn-preset-delete" disabled data-i18n="Delete">Delete</button>
-        </div>
-        <div class="row">
-          <button class="btn small" id="btn-turnaround" data-i18n="8 views → strip">8 views → strip</button>
-          <button class="btn small" id="btn-addview" data-i18n="Add this view">Add this view</button>
-        </div>
-        <div id="clip-row" hidden>
+          <label class="field checkbox">
+            <input type="checkbox" id="live3d" checked />
+            <span data-i18n="Live preview while orbiting">Live preview while orbiting</span>
+          </label>
+          <label class="field checkbox">
+            <input type="checkbox" id="shadow3d" />
+            <span data-i18n="Ground shadow">Ground shadow</span>
+          </label>
+          <label class="field checkbox">
+            <input type="checkbox" id="psx3d" />
+            <span data-i18n="Retro 32-bit">Retro 32-bit</span>
+          </label>
+          <div id="psx3d-options" hidden>
+            <div class="hint" data-i18n="Renders like a 32-bit console: low resolution, vertices that jump between pixels, textures that warp across polygons, light computed per vertex, small blocky textures, no smoothing. Turning it on also applies the Retro 32-bit style (Ctrl+Z undoes it).">Renders like a 32-bit console: low resolution, vertices that jump between pixels, textures that warp across polygons, light computed per vertex, small blocky textures, no smoothing. Turning it on also applies the Retro 32-bit style (Ctrl+Z undoes it).</div>
+            <label class="field">
+              <span data-i18n="Lines">Lines</span>
+              <select id="psx3d-res">
+                <option value="240" selected>240</option>
+                <option value="192">192</option>
+                <option value="160">160</option>
+                <option value="120">120</option>
+              </select>
+            </label>
+            <label class="field">
+              <span data-i18n="Texture size">Texture size</span>
+              <select id="psx3d-tex">
+                <option value="0" data-i18n="Original">Original</option>
+                <option value="256">256</option>
+                <option value="128" selected>128</option>
+                <option value="64">64</option>
+                <option value="32">32</option>
+              </select>
+            </label>
+            <label class="field">
+              <span data-i18n="Vertex wobble">Vertex wobble</span>
+              <input type="range" id="psx3d-snap" min="0" max="1" step="0.05" value="1" />
+            </label>
+            <label class="field">
+              <span data-i18n="Texture warp">Texture warp</span>
+              <input type="range" id="psx3d-affine" min="0" max="1" step="0.05" value="1" />
+            </label>
+            <label class="field">
+              <span data-i18n="Fog">Fog</span>
+              <input type="range" id="psx3d-fog" min="0" max="1" step="0.05" value="0" />
+            </label>
+          </div>
           <label class="field">
-            <span data-i18n="Animation">Animation</span>
-            <select id="clip-select"></select>
+            <span data-i18n="Scene preset">Scene preset</span>
+            <select id="scene-preset"></select>
           </label>
           <div class="row">
-            <label class="field" style="flex:1">
-              <span data-i18n="Frames">Frames</span>
-              <input type="number" id="clip-count" value="8" min="2" max="64" step="1" />
-            </label>
-            <button class="btn small" id="btn-clip-capture" data-i18n="Sample clip">Sample clip</button>
+            <button class="btn small" id="btn-preset-save" data-i18n="Save preset">Save preset</button>
+            <button class="btn small" id="btn-preset-delete" disabled data-i18n="Delete">Delete</button>
           </div>
-        </div>
-        <button class="btn small wide" id="btn-recalibrate" data-i18n="Recalibrate palette">Recalibrate palette</button>
-      </details>
+          <button class="btn small wide" id="btn-recalibrate" data-i18n="Recalibrate palette">Recalibrate palette</button>
+        </details>
+        <details class="panel" name="adjustments">
+          <summary class="panel-title"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM7 5v14M17 5v14M7 12h10"/></svg><span data-i18n="Capture frames">Capture frames</span></summary>
+          <div class="row">
+            <button class="btn small" id="btn-turnaround" data-i18n="8 views → strip">8 views → strip</button>
+            <button class="btn small" id="btn-addview" data-i18n="Add this view">Add this view</button>
+          </div>
+          <div id="clip-row" hidden>
+            <label class="field">
+              <span data-i18n="Animation">Animation</span>
+              <select id="clip-select"></select>
+            </label>
+            <div class="row">
+              <label class="field" style="flex:1">
+                <span data-i18n="Frames">Frames</span>
+                <input type="number" id="clip-count" value="8" min="2" max="64" step="1" />
+              </label>
+              <button class="btn small" id="btn-clip-capture" data-i18n="Sample clip">Sample clip</button>
+            </div>
+          </div>
+        </details>
+      </div>
 
-      <details class="panel" id="panel-source" open>
-        <summary class="panel-title"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM3 17l6-6 4 4 3-3 5 5M15 8h1"/></svg><span data-i18n="Source">Source</span></summary>
-        <dl class="facts">
-          <dt data-i18n="Name">Name</dt><dd id="fact-name">—</dd>
-          <dt data-i18n="Dimensions">Dimensions</dt><dd id="fact-dims">—</dd>
-          <dt data-i18n="Frames">Frames</dt><dd id="fact-frames">0</dd>
-        </dl>
-        <div class="row">
-          <button class="btn small" id="btn-open2" data-i18n="Open…">Open…</button>
-          <button class="btn small" id="btn-folder" data-i18n="Open folder…">Open folder…</button>
-          <button class="btn small" id="btn-paste2" data-i18n="Paste">Paste</button>
-        </div>
-        <button class="btn small wide" id="btn-open-project" title="Open a .pixelfoundry.json project" data-i18n-title="Open a .pixelfoundry.json project" data-i18n="Open project…">Open project…</button>
-        <button class="btn small wide" id="btn-video" title="Sample frames from a video" data-i18n-title="Sample frames from a video" data-i18n="Import video…">Import video…</button>
-        <button class="btn small wide" id="btn-audio" title="Pixelate a sound or a video's soundtrack, or put it through a weak radio" data-i18n-title="Pixelate a sound or a video's soundtrack, or put it through a weak radio" data-i18n="Audio…">Audio…</button>
-        <button class="btn small wide" id="btn-sample" data-i18n="Try the sample image">Try the sample image</button>
-      </details>
-
-      <details class="panel">
+      <details class="panel" name="adjustments">
         <summary class="panel-title"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h18v18H3zM3 12h18M12 3v18M4 4h7v7H4zM13 13h7v7h-7z"/></svg><span data-i18n="Background">Background</span></summary>
         <label class="field">
           <span data-i18n="Mode">Mode</span>
@@ -229,18 +236,13 @@
         </div>
       </details>
 
-      <details class="panel">
-        <summary class="panel-title"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h6m4 0h8M3 12h11m4 0h3M3 18h3m4 0h11M9 4v4h4V4zM14 10v4h4v-4zM6 16v4h4v-4z"/></svg><span data-i18n="Filters">Filters</span> <small data-i18n="before the downscale">before the downscale</small></summary>
+      <details class="panel" name="adjustments">
+        <summary class="panel-title"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h6m4 0h8M3 12h11m4 0h3M3 18h3m4 0h11M9 4v4h4V4zM14 10v4h4v-4zM6 16v4h4v-4z"/></svg><span data-i18n="Filters">Filters</span></summary>
         <div id="filter-rows"></div>
       </details>
 
-      <details class="panel" open>
+      <details class="panel" name="adjustments">
         <summary class="panel-title"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6M4 14v6h6m4 0h6v-6M9 15l11-11"/></svg><span data-i18n="Scale">Scale</span></summary>
-        <label class="field">
-          <span data-i18n="Size (px)">Size (px)</span>
-          <input type="range" min="16" max="384" step="1" data-setting="targetPx" />
-          <input type="number" min="4" max="1024" step="1" data-mirror="targetPx" />
-        </label>
         <label class="field">
           <span data-i18n="Method">Method</span>
           <select data-setting="scaleMethod" id="scale-method"></select>
@@ -257,7 +259,7 @@
         </label>
       </details>
 
-      <details class="panel" open>
+      <details class="panel" name="adjustments">
         <summary class="panel-title"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h6v16H4zM10 12l5-8 5 3-8 13h-5m8-5h6v5H9M7 17h.1"/></svg><span data-i18n="Palette">Palette</span></summary>
         <label class="field">
           <span data-i18n="Mode">Mode</span>
@@ -269,16 +271,10 @@
           </select>
         </label>
         <div class="hint" data-show="palette.mode==rgb15" data-i18n="32 768 colours: each channel drops to 5 bits, as in the framebuffer of 32-bit consoles. Pair it with the Console 4×4 dither. Hue keep and the dither space do not apply.">32 768 colours: each channel drops to 5 bits, as in the framebuffer of 32-bit consoles. Pair it with the Console 4×4 dither. Hue keep and the dither space do not apply.</div>
-        <label class="field" data-show="palette.mode==auto">
-          <span data-i18n="Colours">Colours</span>
-          <input type="range" min="2" max="64" step="1" data-setting="palette.count" />
-          <input type="number" min="2" max="128" step="1" data-mirror="palette.count" />
-        </label>
         <label class="field" data-show="palette.mode==preset">
           <span data-i18n="Preset">Preset</span>
           <select id="palette-preset"></select>
         </label>
-        <div class="swatches" id="palette-swatches"></div>
         <div class="row">
           <button class="btn small" id="btn-pal-import" data-i18n="Import .hex / .gpl / .png…">Import .hex / .gpl / .png…</button>
           <button class="btn small" id="btn-pal-add" data-i18n="Edit…">Edit…</button>
@@ -289,7 +285,7 @@
         </label>
       </details>
 
-      <details class="panel">
+      <details class="panel" name="adjustments">
         <summary class="panel-title"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h3v3H4zM11 4h2v2h-2zM19 4h.1M4 11h2v2H4zM12 12h.1M19 12h.1M4 19h.1M12 19h.1"/></svg><span data-i18n="Dither">Dither</span></summary>
         <label class="field">
           <span data-i18n="Method">Method</span>
@@ -318,7 +314,7 @@
         </label>
       </details>
 
-      <details class="panel">
+      <details class="panel" name="adjustments">
         <summary class="panel-title"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M10 3l2.5 7 6.5 2-6.5 2.5L10 21l-2.5-6.5L1 12l6.5-2zM19 2v6m-3-3h6"/></svg><span data-i18n="Cleanup">Cleanup</span></summary>
         <label class="field">
           <span data-i18n="Remove strays">Remove strays</span>
@@ -349,6 +345,16 @@
           <span data-i18n="Trim empty borders">Trim empty borders</span>
         </label>
       </details>
+      <details class="panel" name="adjustments" id="panel-source">
+        <summary class="panel-title"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM3 17l6-6 4 4 3-3 5 5M15 8h1"/></svg><span data-i18n="Source">Source</span></summary>
+        <dl class="facts">
+          <dt data-i18n="Name">Name</dt><dd id="fact-name">—</dd>
+          <dt data-i18n="Dimensions">Dimensions</dt><dd id="fact-dims">—</dd>
+          <dt data-i18n="Frames">Frames</dt><dd id="fact-frames">0</dd>
+          <dt data-i18n="Method">Method</dt><dd id="st-method">—</dd>
+          <dt data-i18n="Conversion">Conversion</dt><dd id="st-time">—</dd>
+        </dl>
+      </details>
     </aside>
 
     <section class="stage">
@@ -357,18 +363,39 @@
           <button class="btn small" id="btn-mode-image" aria-pressed="true" data-i18n="Image">Image</button>
           <button class="btn small" id="btn-mode-3d" aria-pressed="false" data-i18n="3D">3D</button>
         </div>
-        <button class="btn small" id="btn-compare" aria-pressed="true"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM12 2v20M7 9v6m-2-3h4"/></svg> <span data-i18n="Compare">Compare</span></button>
+        <details class="more frame-menu">
+          <summary class="btn" data-i18n="Frames">Frames</summary>
+          <div class="more-items">
+            <button class="btn" id="btn-add" title="Add frames to the batch" data-i18n-title="Add frames to the batch" data-i18n="Add frames…">Add frames…</button>
+            <button class="btn" id="btn-cut" data-i18n="Cut sprite sheet…">Cut sprite sheet…</button>
+            <hr />
+            <button class="btn" id="btn-frame-dup" title="Duplicate the selected frame" data-i18n-title="Duplicate the selected frame" data-i18n="Duplicate">Duplicate</button>
+            <button class="btn" id="btn-frame-rename" title="Rename the selected frame" data-i18n-title="Rename the selected frame" data-i18n="Rename">Rename</button>
+            <div class="reorder">
+              <button class="btn icon" id="btn-frame-left" title="Move frame left" data-i18n-title="Move frame left" aria-label="Move frame left" data-i18n-aria-label="Move frame left">←</button>
+              <button class="btn icon" id="btn-frame-right" title="Move frame right" data-i18n-title="Move frame right" aria-label="Move frame right" data-i18n-aria-label="Move frame right">→</button>
+            </div>
+            <button class="btn" id="btn-frame-del" title="Delete the selected frame (Shift+Delete)" data-i18n-title="Delete the selected frame (Shift+Delete)" data-i18n="Delete">Delete</button>
+          </div>
+        </details>
         <div class="spacer"></div>
-        <button class="btn icon" id="btn-zoom-out" title="Zoom out" data-i18n-title="Zoom out" aria-label="Zoom out" data-i18n-aria-label="Zoom out">−</button>
-        <span class="zoom" id="zoom-label">fit</span>
-        <button class="btn icon" id="btn-zoom-in" title="Zoom in" data-i18n-title="Zoom in" aria-label="Zoom in" data-i18n-aria-label="Zoom in">+</button>
-        <button class="btn small" id="btn-fit" data-i18n="Fit">Fit</button>
-        <button class="btn small" id="btn-100">100%</button>
+        <button class="btn" id="btn-compare" title="Compare" data-i18n-title="Compare" aria-pressed="false"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM12 2v20M7 9v6m-2-3h4"/></svg> <span data-i18n="Compare">Compare</span></button>
+        <details class="more zoom-menu">
+          <summary class="btn" title="Zoom"><span class="zoom" id="zoom-label">fit</span></summary>
+          <div class="more-items">
+            <div class="zoom-steps"><button class="btn icon" id="btn-zoom-out" title="Zoom out" data-i18n-title="Zoom out" aria-label="Zoom out" data-i18n-aria-label="Zoom out">−</button><button class="btn icon" id="btn-zoom-in" title="Zoom in" data-i18n-title="Zoom in" aria-label="Zoom in" data-i18n-aria-label="Zoom in">+</button></div>
+            <button class="btn" id="btn-fit" data-i18n="Fit">Fit</button>
+            <button class="btn" id="btn-100">100%</button>
+            <hr />
+            <label><input type="checkbox" id="show-mini" /> <span data-i18n="Mini preview">Mini preview</span></label>
+          </div>
+        </details>
       </div>
 
       <div class="viewport" id="viewport">
+        <div id="app-notice" class="app-notice" role="status" aria-live="polite" hidden></div>
         <canvas id="view"></canvas>
-        <div class="preview11" id="preview11">
+        <div class="preview11" id="preview11" hidden>
           <div class="preview11-head" data-i18n="Preview 1:1">Preview 1:1</div>
           <canvas id="mini"></canvas>
         </div>
@@ -393,42 +420,41 @@
         <span class="arrow">›</span>
         <span id="st-result" class="accent">—</span>
         <span id="st-colors" class="muted">—</span>
-        <span id="st-method" class="muted">—</span>
-        <span id="st-time" class="muted">—</span>
         <span class="spacer"></span>
         <span id="st-zoom" class="muted">—</span>
       </div>
 
       <div class="filmstrip" id="filmstrip">
-        <div class="film-tools">
-          <button class="btn small" id="btn-add2">+ <span data-i18n="Add…">Add…</span></button>
-          <button class="btn small" id="btn-cut" data-i18n="Cut sprite sheet…">Cut sprite sheet…</button>
-          <span class="spacer"></span>
-          <button class="btn icon" id="btn-frame-left" title="Move frame left" data-i18n-title="Move frame left" aria-label="Move frame left" data-i18n-aria-label="Move frame left">←</button>
-          <button class="btn icon" id="btn-frame-right" title="Move frame right" data-i18n-title="Move frame right" aria-label="Move frame right" data-i18n-aria-label="Move frame right">→</button>
-          <button class="btn small" id="btn-frame-dup" title="Duplicate the selected frame" data-i18n-title="Duplicate the selected frame" data-i18n="Duplicate">Duplicate</button>
-          <button class="btn small" id="btn-frame-rename" title="Rename the selected frame" data-i18n-title="Rename the selected frame" data-i18n="Rename">Rename</button>
-          <button class="btn small" id="btn-frame-del" title="Delete the selected frame (Shift+Delete)" data-i18n-title="Delete the selected frame (Shift+Delete)" data-i18n="Delete">Delete</button>
-        </div>
         <div class="frames" id="frames"></div>
         <div class="playback" id="playback">
           <button class="btn icon" id="btn-play" aria-label="Play animation" data-i18n-aria-label="Play animation">▶</button>
           <span id="frame-counter" class="mono">0 / 0</span>
           <span id="cycle-duration"></span>
-          <input type="number" id="fps" aria-label="Frames per second" data-i18n-aria-label="Frames per second" value="12" min="1" max="60" class="mono small-input" />
-          <em>fps</em>
-          <label class="field checkbox tight"><input type="checkbox" id="loop" checked /><span data-i18n="Loop">Loop</span></label>
-          <label class="timing" title="Duration of the selected frame in milliseconds; empty uses the fps above" data-i18n-title="Duration of the selected frame in milliseconds; empty uses the fps above">
-            <input type="number" id="frame-ms" aria-label="Frame duration in ms" data-i18n-aria-label="Frame duration in ms" min="10" max="60000" step="10" class="mono small-input" placeholder="auto" />
-            <span>ms</span>
-          </label>
-          <button class="btn small" id="frame-ms-all" title="Apply this duration to every frame (empty restores the global fps)" data-i18n-title="Apply this duration to every frame (empty restores the global fps)" data-i18n="All">All</button>
-          <button class="btn small onion-btn" id="btn-onion" title="Onion skin (O)" data-i18n-title="Onion skin (O)" aria-pressed="false" data-i18n="Onion">Onion</button>
-          <span class="onion-opts" id="onion-opts" hidden>
-            <input type="number" id="onion-before" min="0" max="3" value="1" class="mono small-input" title="Frames before" data-i18n-title="Frames before" />
-            <input type="number" id="onion-after" min="0" max="3" value="1" class="mono small-input" title="Frames after" data-i18n-title="Frames after" />
-            <input type="range" id="onion-opacity" min="5" max="90" value="35" title="Onion opacity" data-i18n-title="Onion opacity" />
-          </span>
+          <div class="spacer"></div>
+          <details class="more playback-menu">
+            <summary class="btn" data-i18n="Playback">Playback</summary>
+            <div class="more-items">
+              <div class="timing-row">
+                <input type="number" id="fps" aria-label="Frames per second" data-i18n-aria-label="Frames per second" value="12" min="1" max="60" class="mono small-input" />
+                <em>fps</em>
+                <label class="field checkbox tight"><input type="checkbox" id="loop" checked /><span data-i18n="Loop">Loop</span></label>
+              </div>
+              <div class="timing-row">
+                <span data-i18n="Duration">Duration</span>
+                <label class="timing" title="Duration of the selected frame in milliseconds; empty uses the fps above" data-i18n-title="Duration of the selected frame in milliseconds; empty uses the fps above">
+                  <input type="number" id="frame-ms" aria-label="Frame duration in ms" data-i18n-aria-label="Frame duration in ms" min="10" max="60000" step="10" class="mono small-input" placeholder="auto" />
+                  <span>ms</span>
+                </label>
+                <button class="btn small" id="frame-ms-all" title="Apply this duration to every frame (empty restores the global fps)" data-i18n-title="Apply this duration to every frame (empty restores the global fps)" data-i18n="All">All</button>
+              </div>
+              <button class="btn small onion-btn" id="btn-onion" title="Onion skin (O)" data-i18n-title="Onion skin (O)" aria-pressed="false" data-i18n="Onion">Onion</button>
+              <span class="onion-opts" id="onion-opts" hidden>
+                <input type="number" id="onion-before" min="0" max="3" value="1" class="mono small-input" title="Frames before" data-i18n-title="Frames before" />
+                <input type="number" id="onion-after" min="0" max="3" value="1" class="mono small-input" title="Frames after" data-i18n-title="Frames after" />
+                <input type="range" id="onion-opacity" min="5" max="90" value="35" title="Onion opacity" data-i18n-title="Onion opacity" />
+              </span>
+            </div>
+          </details>
         </div>
 
       </div>
