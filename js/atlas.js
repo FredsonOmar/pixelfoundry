@@ -5,6 +5,8 @@
 //   const layout = sheetLayout(frames, columns, padding);
 //   const atlas = buildAtlas({ frames, layout, image: 'fox_sheet.png', format: 'phaser' });
 
+import { normalizeDuration } from './frames.js';
+
 export const ATLAS_FORMATS = ['json', 'phaser', 'texturepacker'];
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -224,6 +226,8 @@ export function buildAtlas({
   const size = { w: layout.size.w * scale, h: layout.size.h * scale };
   const cell = { w: layout.cell.w * scale, h: layout.cell.h * scale };
   const ms = Math.round(1000 / clamp(Number(fps) || 12, 1, 240));
+  const durations = frames.map(frame => normalizeDuration(frame.duration) ?? ms);
+  const customTiming = durations.some(duration => duration !== ms);
 
   const entries = placed.map((p) => ({
     filename: p.name,
@@ -233,7 +237,7 @@ export function buildAtlas({
     spriteSourceSize: p.spriteSourceSize,
     sourceSize: p.sourceSize,
     pivot: { x: 0.5, y: 0.5 },
-    duration: ms,
+    duration: durations[p.index],
   }));
   const packed = !!layout.compact;
 
@@ -264,6 +268,7 @@ export function buildAtlas({
           spriteSourceSize: e.spriteSourceSize,
           sourceSize: e.sourceSize,
           pivot: e.pivot,
+          ...(customTiming ? { duration: e.duration } : {}),
         },
       ])),
       meta: { ...baseMeta, frameTags: tag ? [{ name: tag, from: 0, to: placed.length - 1, direction: 'forward' }] : [] },
@@ -298,7 +303,7 @@ export function buildAtlas({
       spriteSourceSize: p.spriteSourceSize,
       sourceSize: p.sourceSize,
       pivot: { x: 0.5, y: 0.5 },
-      duration: ms,
+      duration: durations[p.index],
     })),
   };
 }

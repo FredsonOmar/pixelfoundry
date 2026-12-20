@@ -28,6 +28,14 @@ for (const [count, cap, expected] of [[1, 8, 1], [2, 8, 2], [6, 8, 3], [16, 8, 4
 }
 
 const frames = [{ w: 16, h: 12 }, { w: 10, h: 12 }, { w: 16, h: 8 }];
+const timed = frames.map((f,i) => ({...f, duration: [60,250,null][i]}));
+for (const format of ATLAS_FORMATS) {
+  const atlas = buildAtlas({ frames: timed, layout: sheetLayout(timed), fps: 10, format });
+  const durations = Object.values(atlas.frames).map(f => f.duration);
+  check(`${format} preserves timing`, durations.join() === '60,250,100', JSON.stringify(durations));
+}
+const fast = buildAtlas({frames, layout: sheetLayout(frames), fps: 240});
+check('CLI keeps 240 fps', fast.frames[0].duration === 4);
 for (const pad of [0, 2]) {
   const layout = sheetLayout(frames, 2, pad);
   check(`size pad=${pad}`, layout.size.w === 2 * (16 + pad) && layout.size.h === 2 * (12 + pad),

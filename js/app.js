@@ -13,9 +13,9 @@ import {
   ATLAS_FORMATS, buildAtlas, packFrames, sheetLayout, suggestSheetColumns,
 } from './atlas.js';
 import { assertExportBitmap, assertGifExportFrames } from './export-limits.js';
-import { advancePlayback } from './playback.js';
+import { advanceTimedPlayback } from './playback.js';
 import {
-  cleanFrameTitle, duplicateFrame, frameDelayMs, gifDelays, moveFrame,
+  animationDurationMs, cleanFrameTitle, duplicateFrame, gifDelays, moveFrame,
   normalizeDuration, onionLayers, remapResults, removeFrame,
 } from './frames.js';
 import {
@@ -3350,8 +3350,10 @@ function openExport() {
         }));
       if (atlas !== 'none') parts.push(tr('Atlas: {format}.', { format: atlas }));
     }
+    if (format === 'gif' || (format === 'sheet' && atlas !== 'none')) {
+      parts.push(tr('One cycle: {ms} ms.', { ms: animationDurationMs(state.frames, state.fps, format === 'gif') }));
+    }
     if (format === 'gif') {
-      parts.push(tr('GIF at {fps} fps ({ms} ms/frame).', { fps: state.fps, ms: Math.round(1000 / state.fps) }));
       // the converted frames on hand tell whether one GIF palette holds them;
       // 15-bit colour (the PS1 style) usually does not
       const ready = state.frames.map((_, i) => state.results.get(i)).filter(Boolean);
@@ -3555,7 +3557,7 @@ async function doExport({ scale, format, name, cols, pad = 0, atlas = 'none', pa
 
   if (atlas && atlas !== 'none' && ATLAS_FORMATS.includes(atlas)) {
     const json = buildAtlas({
-      frames: frames.map((f, i) => ({ w: f.w, h: f.h, name: snapshot.frames[i].name })),
+      frames: frames.map((f, i) => ({ w: f.w, h: f.h, name: snapshot.frames[i].name, duration: snapshot.frames[i].duration })),
       layout,
       image: sheetName,
       format: atlas,
@@ -4112,18 +4114,10 @@ function setupPlayback() {
     if (!lastTick) lastTick = time;
     elapsed += Math.min(250, Math.max(0, time - lastTick));
     lastTick = time;
-    const frameDuration = frameDelayMs(state.frames[state.index], state.fps);
-    if (elapsed >= frameDuration) {
-      const steps = Math.max(1, Math.floor(elapsed / frameDuration));
-      elapsed %= frameDuration;
-      const next = advancePlayback(state.index, state.frames.length, steps, state.loop);
-      if (next.finished) {
-        selectFrame(next.index);
-        stop();
-        return;
-      }
-      if (next.index !== state.index) selectFrame(next.index);
-    }
+    const next = advanceTimedPlayback(state.frames, state.index, elapsed, state.fps, state.loop);
+    elapsed = next.elapsed;
+    if (next.index !== state.index) selectFrame(next.index);
+    if (next.finished) { stop(); return; }
     rafId = requestAnimationFrame(tick);
   };
   const start = () => {

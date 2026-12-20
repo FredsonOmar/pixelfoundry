@@ -7,6 +7,7 @@
 
 import { compilePalette, nearestIndex, paletteFromSamples } from './dither.js';
 import { SRGB_TO_LINEAR, rgbToOklab } from './color.js';
+import { gifCentiseconds } from './frames.js';
 
 const MAX_COLORS = 256;
 
@@ -233,10 +234,10 @@ export function encodeGif(frames, { scale = 1, delayMs = 80, loop = 0 } = {}) {
   }
 
   // GIF delay is 1/100 s; frames may carry their own duration (animation timing)
-  const sharedDelay = Math.max(2, Math.round(delayMs / 10));
+  const sharedDelay = gifCentiseconds(delayMs);
   frames.forEach((frame, i) => {
     const own = Number(frame.delayMs);
-    const delay = Number.isFinite(own) && own > 0 ? Math.max(2, Math.round(own / 10)) : sharedDelay;
+    const delay = Number.isFinite(own) && own > 0 ? gifCentiseconds(own) : sharedDelay;
     const zoomed = zoomIndices(indexFrame(frame, palette, transparentIndex), frame.w, frame.h, scale);
     stream.byte(0x21);
     stream.byte(0xf9);

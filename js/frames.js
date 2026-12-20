@@ -14,6 +14,17 @@ export function gifDelays(frames, fps = 12) {
   return (frames || []).map((frame) => frameDelayMs(frame, fps));
 }
 
+export function gifCentiseconds(ms) {
+  return Math.max(2, Math.round(ms / 10));
+}
+
+export function animationDurationMs(frames, fps, gif = false) {
+  return frames.reduce((sum, frame) => {
+    const ms = frameDelayMs(frame, fps);
+    return sum + (gif ? gifCentiseconds(ms) * 10 : Math.round(ms));
+  }, 0);
+}
+
 /** Normalise a duration typed by the user: empty/invalid means "use fps". */
 export function normalizeDuration(value) {
   if (value === '' || value == null) return null;

@@ -670,9 +670,7 @@ const MESSAGES = {
     pt: 'Grade {cols} × {rows}, folha {w} × {h} px, {pad} px de espaço.',
   },
   'Atlas: {format}.': { en: 'Atlas: {format}.', pt: 'Atlas: {format}.' },
-  'GIF at {fps} fps ({ms} ms/frame).': {
-    en: 'GIF at {fps} fps ({ms} ms/frame).', pt: 'GIF a {fps} fps ({ms} ms/frame).',
-  },
+  'One cycle: {ms} ms.': { en: 'One cycle: {ms} ms.', pt: 'Um ciclo: {ms} ms.' },
 };
 
 const isWindow = typeof window !== 'undefined';
