@@ -10,6 +10,9 @@ export const LANGUAGES = [
 export const LANGUAGE_KEY = 'pixelmill.lang';
 
 const MESSAGES = {
+  'Frames per second': { en: 'Frames per second', pt: 'Quadros por segundo' },
+  'Try sample': { en: 'Try sample', pt: 'Usar exemplo' },
+  'More tools': { en: 'More tools', pt: 'Mais ferramentas' },
   'Open…': { en: 'Open…', pt: 'Abrir…' },
   'Paste': { en: 'Paste', pt: 'Colar' },
   'Add frames…': { en: 'Add frames…', pt: 'Adicionar frames…' },

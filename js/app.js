@@ -2132,6 +2132,10 @@ function updateEmptyState() {
   title.innerHTML = `<strong data-i18n="${titleKey}">${tr(titleKey)}</strong>`;
   sub.dataset.i18n = subKey;
   sub.textContent = tr(subKey);
+  const sample = $('#btn-empty-sample');
+  sample.dataset.i18n = is3d ? 'Try the fox' : 'Try sample';
+  sample.textContent = tr(sample.dataset.i18n);
+  empty.classList.toggle('model', is3d);
   const open = $('#btn-empty-open');
   open.dataset.i18n = openKey;
   open.textContent = tr(openKey);
@@ -2176,7 +2180,8 @@ function fitScale(result) {
   if (!result) return 1;
   const dpr = Number(view.dataset.dpr || 1);
   const vw = view.width / dpr, vh = view.height / dpr;
-  return Math.min((vw - 56) / result.w, (vh - 56) / result.h);
+  const margin = Math.min(56, vw * 0.1, vh * 0.1);
+  return Math.max(0, Math.min((vw - margin) / result.w, (vh - margin) / result.h));
 }
 
 function currentScale(result) {
@@ -2286,12 +2291,14 @@ function draw() {
     const resultLabel = tr('RESULT');
     const sourceW = Math.max(52, Math.ceil(vctx.measureText(sourceLabel).width) + 10);
     const resultW = Math.max(52, Math.ceil(vctx.measureText(resultLabel).width) + 10);
-    vctx.fillStyle = '#000000aa';
-    vctx.fillRect(x + 8, y + dh - 22, sourceW, 14);
-    vctx.fillRect(x + dw - 8 - resultW, y + dh - 22, resultW, 14);
-    vctx.fillStyle = '#ffffffdd';
-    vctx.fillText(sourceLabel, x + 13, y + dh - 12);
-    vctx.fillText(resultLabel, x + dw - 8 - resultW + 5, y + dh - 12);
+    if (dh >= 55 && splitX - x >= sourceW + 12 && x + dw - splitX >= resultW + 12) {
+      vctx.fillStyle = '#000000aa';
+      vctx.fillRect(x + 8, y + dh - 22, sourceW, 14);
+      vctx.fillRect(x + dw - 8 - resultW, y + dh - 22, resultW, 14);
+      vctx.fillStyle = '#ffffffdd';
+      vctx.fillText(sourceLabel, x + 13, y + dh - 12);
+      vctx.fillText(resultLabel, x + dw - 8 - resultW + 5, y + dh - 12);
+    }
     vctx.textBaseline = 'alphabetic';
   }
   refreshZoomLabel(scale);
@@ -2326,6 +2333,7 @@ function renderMini() {
 function updateStatus(ms) {
   const f = state.frames[state.index];
   const r = activeResult();
+  $('.statusbar').classList.toggle('has-error', !f && state.mode === '3d' && !!lastModelError);
   $('#st-source').textContent = f
     ? `${f.w} × ${f.h} px`
     : (state.mode === '3d' && lastModelError
@@ -2459,6 +2467,8 @@ function selectFrame(i) {
 /* ---------------------------------------------------------- frame editing */
 
 function syncFrameTiming() {
+  const duration = tr('One cycle: {ms} ms.', { ms: animationDurationMs(state.frames, state.fps) });
+  $('#cycle-duration').textContent = duration;
   const el = $('#frame-ms');
   if (!el) return;
   const frame = state.frames[state.index];
@@ -2972,7 +2982,8 @@ function openModal(title, bodyEl, footerEl) {
   modalGeneration++;
   modalRefresh = null;
   if ($('#modal').hidden) {
-    modalReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    modalReturnFocus = document.activeElement?.closest('.more')?.querySelector('summary')
+      || (document.activeElement instanceof HTMLElement ? document.activeElement : null);
   }
   const titleEl = $('#modal-title');
   titleEl.dataset.i18n = title;
@@ -4227,6 +4238,17 @@ function setupButtons() {
   $('#btn-add').addEventListener('click', () => openImagePicker('add'));
   $('#btn-add2').addEventListener('click', () => openImagePicker('add'));
   $('#btn-sample').addEventListener('click', loadSample);
+  $('#btn-empty-sample').addEventListener('click', () => state.mode === '3d' ? loadSampleModel() : loadSample());
+  const more = $('.more');
+  document.addEventListener('click', (event) => {
+    if (!more.contains(event.target) || event.target.closest('button')) more.open = false;
+  });
+  more.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      more.open = false;
+      more.querySelector('summary').focus();
+    }
+  });
   $('#btn-save-project').addEventListener('click', saveProject);
   $('#btn-open-project').addEventListener('click', () => $('#project-input').click());
   $('#btn-video').addEventListener('click', () => $('#video-input').click());
@@ -4518,9 +4540,17 @@ function setupLanguage() {
   for (const language of LANGUAGES) {
     const option = document.createElement('option');
     option.value = language.id;
-    option.textContent = language.label;
+    option.setAttribute('aria-label', language.label);
     select.append(option);
   }
+  const compact = window.matchMedia('(max-width: 650px)');
+  function labelLanguages() {
+    LANGUAGES.forEach(({ id, label }, i) => {
+      select.options[i].textContent = compact.matches ? id.slice(0, 2).toUpperCase() : label;
+    });
+  }
+  labelLanguages();
+  compact.addEventListener('change', labelLanguages);
   select.value = normalizeLanguage(getLanguage());
   select.addEventListener('change', () => setLanguage(select.value));
   applyTranslations();

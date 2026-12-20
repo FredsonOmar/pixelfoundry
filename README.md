@@ -284,6 +284,8 @@ The filmstrip is the timeline, and the selected frame is the one the pipeline se
 - The millisecond field overrides that frame's duration in playback, GIFs and atlas metadata; leave it empty to
   use the global fps. **All** applies the value to every frame (or restores the global fps
   when empty).
+- The timeline shows the cycle length with millisecond rounding. The GIF export dialog
+  reports the encoded duration, including the minimum delay and centisecond rounding.
 - **Onion** (`O`) overlays 0–3 frames before and after at adjustable opacity. It is a
   preview aid only and never reaches the exported pixels.
 - **Cut sprite sheet…** splits the selected frame into columns × rows in the image batch;
