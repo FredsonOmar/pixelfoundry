@@ -3,6 +3,13 @@
 import { planVariations, VARIATION_LIMIT, variationFileName, variationManifest } from '../js/variations.js';
 
 const failures = [];
+import assert from 'node:assert/strict';
+import * as variations from '../js/variations.js';
+const gallery = planVariations({styleIds:['nes'], counts:[8,16], scales:[1,4]});
+const groups = variations.previewGroups?.(gallery);
+assert.equal(groups?.length, 2);
+assert.deepEqual(groups.map(g => [g.variant.count, ...g.scales]), [[8,1,4],[16,1,4]]);
+assert.equal(gallery.length, 4);
 const check = (label, ok, detail = '') => { if (!ok) failures.push(`${label}${detail ? ` — ${detail}` : ''}`); };
 
 const auto = planVariations({ styleIds: ['nes', 'snes'], counts: [4, 8], scales: [1, 4] });

@@ -399,6 +399,11 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .preset-card small { color: var(--muted); font-size: 11px; }
 
 .variation-grid { display: grid; grid-template-columns: 1.5fr 1fr 1fr; gap: 10px; }
+.var-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px,100%),1fr)); gap: 12px; margin-top: 12px; }
+.var-gallery figure { min-width: 0; margin: 0; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.var-gallery canvas { display: block; width: 100%; height: 142px; object-fit: contain; image-rendering: pixelated; background: repeating-conic-gradient(#242933 0 25%, #1c202a 0 50%) 0 0/16px 16px; }
+.var-gallery figcaption { padding: 8px 12px; color: var(--muted); font-size: 12px; }
+.var-gallery strong { display: block; color: var(--text); font-size: 13px; }
 .variation-grid fieldset { margin: 0; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-width: 0; }
 .variation-grid legend { color: var(--muted); font-size: 11px; padding: 0 4px; }
 .variation-grid label { display: flex; align-items: center; gap: 6px; padding: 3px 0; font-size: 12px; }

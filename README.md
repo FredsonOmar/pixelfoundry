@@ -281,7 +281,7 @@ The filmstrip is the timeline, and the selected frame is the one the pipeline se
 - Starting a model load cancels an in-flight image import, and starting an image import
   cancels a pending model load; frames from the two source modes never mix. Opening a
   project or a video import also cancels pending source work before it can touch the batch.
-- The millisecond field overrides that frame's duration in GIF exports; leave it empty to
+- The millisecond field overrides that frame's duration in playback, GIFs and atlas metadata; leave it empty to
   use the global fps. **All** applies the value to every frame (or restores the global fps
   when empty).
 - **Onion** (`O`) overlays 0–3 frames before and after at adjustable opacity. It is a
@@ -528,6 +528,15 @@ mushy, so it is not in the build.
 
 ## Sheets, padding and atlases
 
+In **Export → Sprite sheet**, select an atlas format to name multiple animations.
+Enter one range per line, e.g. `Idle: 1-4` and `Run: 5-8`. Both ends are included.
+Names must be unique. The ranges apply to this export only. Leave them blank for
+the existing single-animation defaults. The three JSON formats write named ranges
+to `meta.frameTags` using zero-based indices. For variable timing read `duration`
+on each frame in milliseconds; Phaser consumers may need to apply this field
+explicitly. The cycle total reflects whole milliseconds in atlases and the
+GIF encoder's 10 ms steps with a minimum of 20 ms per frame.
+
 A sheet is a grid of equal cells, and every cell is the size of the largest frame
 plus `--pad`, centred. So no frame touches its neighbour (no bleeding when the
 engine scales the sheet) and a sprite never changes size between cells. With
@@ -593,6 +602,10 @@ determinism and the three metadata dialects; the CLI end-to-end test also decode
 written PNG and probes its pixels.
 
 ## Variations in the app
+
+The preview gallery shows a thumbnail per style and palette combination.
+Each caption lists all requested scales. The ZIP includes each scale separately
+and uses the same image captured when the dialog opened.
 
 **Variations…** in the toolbar renders one PNG per style × palette count × scale and
 packs the results into a ZIP with a manifest. It is meant for picking a look quickly:
@@ -820,8 +833,8 @@ along the top and left edge). It now clamps each sample, like every other filter
   ONNX matte model if you want one — the rest of the pipeline does not care.
 - **No GPU acceleration and no macOS/Windows packaging**, and no export back to a 3D
   format — a model is a *source* here, not a destination. GIF writing is 256 colours with
-  1-bit transparency, as the format is. Folder mode reads a tree but does not watch it:
-  no incremental build, no per-file config.
+  1-bit transparency, as the format is. Folder mode supports incremental updates
+  with `--watch` but has no per-file config.
 - **Audio is a separate tool, not part of the video export**: the audio dialog processes
   a sound or a video's soundtrack and writes a WAV, but no export puts the pixelated
   frames and the processed sound into one video file. Exports stay images (PNG, sheets,
@@ -858,9 +871,9 @@ along the top and left edge). It now clamps each sample, like every other filter
   everything; the app's *Command line…* dialog reproduces the preview **pixel for pixel**
   (checked for all 23 styles). Projects, video sampling, the variations grid and scene
   presets are app-side features.
-- **Styles are 22 hand-authored looks**, not a generative style space: no blending two
-  styles, no learned style transfer. Hatching is a fixed diagonal rule rather than
-  contour-following line work, the dot screen is a plain rotated grid (no
+- **Styles are 23 hand-authored looks**: no blending two
+  styles, no learned style transfer. Hatching can follow contours with
+  `--hatch-contour`, the dot screen is a plain rotated grid (no
   angle-per-tone separation), and `inklines` is Sobel — no artist-grade line tapering.
 - Classic palette values are community standards and a few large ones are close
   approximations rather than byte-exact re-releases.

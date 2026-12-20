@@ -62,6 +62,17 @@ export function planVariations({ styleIds = [], counts = [], scales = [], limit 
   return variants;
 }
 
+// Scale only changes rasterization, so a single thumbnail covers all sizes.
+export function previewGroups(plan) {
+  const groups = new Map();
+  for (const variant of plan) {
+    const id = `${variant.styleId}:${variant.count}`;
+    if (!groups.has(id)) groups.set(id, { variant, scales: [] });
+    groups.get(id).scales.push(variant.scale);
+  }
+  return [...groups.values()];
+}
+
 export function variationFileName(variant) {
   const tone = variant.count ? `${variant.count}c` : 'native';
   return `${variant.styleId}_${tone}_${variant.scale}x.png`;

@@ -204,6 +204,10 @@ const MESSAGES = {
   'Auto palette': { en: 'Auto palette', pt: 'Paleta automática' },
   'Scales': { en: 'Scales', pt: 'Escalas' },
   'Generate ZIP': { en: 'Generate ZIP', pt: 'Gerar ZIP' },
+  'Fixed palette': { en: 'Fixed palette', pt: 'Paleta fixa' },
+  'Preview unavailable. You can still generate the ZIP.': {
+    en: 'Preview unavailable. You can still generate the ZIP.', pt: 'Prévia indisponível. Você ainda pode gerar o ZIP.',
+  },
   'Import frames': { en: 'Import frames', pt: 'Importar frames' },
   'Format': { en: 'Format', pt: 'Formato' },
   'Sheet columns': { en: 'Sheet columns', pt: 'Colunas da folha' },

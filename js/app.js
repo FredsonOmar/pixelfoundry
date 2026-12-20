@@ -25,7 +25,7 @@ import { createAutosaveStore } from './autosave.js';
 import {
   addScenePreset, loadScenePresets, normalizeScenePreset, removeScenePreset, saveScenePresets,
 } from './scene-presets.js';
-import { planVariations, VARIATION_COUNTS, VARIATION_SCALES, variationFileName, variationManifest } from './variations.js';
+import { planVariations, previewGroups, VARIATION_COUNTS, VARIATION_SCALES, variationFileName, variationManifest } from './variations.js';
 import { buildZip } from './zip.js';
 import {
   planVideoFrames, videoFrameSize, videoPixelBudget, VIDEO_DEFAULT_FRAMES, VIDEO_MAX_FRAMES,
@@ -3185,13 +3185,52 @@ function openVariations() {
       <fieldset><legend data-i18n="Auto palette">Auto palette</legend>${countBoxes}</fieldset>
       <fieldset><legend data-i18n="Scales">Scales</legend>${scaleBoxes}</fieldset>
     </div>
-    <div class="note" id="var-note"></div>
+    <div class="note" id="var-note" role="status"></div>
+    <div id="var-gallery" class="var-gallery"></div>
   `;
   applyTranslations(body);
   const selected = (selector) => Array.from(body.querySelectorAll(`${selector} input:checked`)).map((input) => input.value);
   const note = body.querySelector('#var-note');
+  const gallery = body.querySelector('#var-gallery');
+  const sourceName = state.frames[state.index]?.name || 'pixelfoundry';
+  const fps = state.fps || 12;
+  const lane = makeLane();
+  let generation = 0;
+  let timer;
+  const resetGallery = () => {
+    generation++;
+    clearTimeout(timer);
+    cancelLane(lane);
+    gallery.replaceChildren();
+  };
+  const renderGallery = async (groups, token) => {
+    try {
+      for (const { variant, scales } of groups) {
+        const result = await convertOn(lane, source, variant.settings, null);
+        if (token !== generation || !gallery.isConnected) return;
+        const card = document.createElement('figure');
+        const canvas = canvasFromImageData(result);
+        const caption = document.createElement('figcaption');
+        const title = document.createElement('strong');
+        title.textContent = variant.styleName;
+        const tone = variant.count ? tr('{n} colours', {n: variant.count}) : tr('Fixed palette');
+        caption.append(title, `${tone} · ${scales.map(s => `${s}×`).join(' / ')}`);
+        card.append(canvas, caption);
+        gallery.append(card);
+        if (!lane.worker) await new Promise(resolve => setTimeout(resolve, 0));
+        if (token !== generation) return;
+      }
+    } catch {
+      if (token === generation) note.textContent = tr('Preview unavailable. You can still generate the ZIP.');
+    } finally {
+      if (token === generation) gallery.removeAttribute('aria-busy');
+    }
+  };
   let plan = [];
   const update = () => {
+    resetGallery();
+    gallery.removeAttribute('aria-busy');
+    plan = [];
     try {
       plan = planVariations({
         styleIds: selected('.variation-styles'),
@@ -3202,6 +3241,9 @@ function openVariations() {
       note.textContent = tr('{n} PNG file(s) + variations.json, packed as ZIP.', { n: plan.length })
         + (fixed ? ` ${tr('{n} use the style fixed palette.', { n: fixed })}` : '');
       generate.disabled = false;
+      const groups = previewGroups(plan);
+      gallery.setAttribute('aria-busy', 'true');
+      timer = setTimeout(renderGallery, 140, groups, generation);
     } catch (error) {
       note.textContent = localizedVariationError(error);
       generate.disabled = true;
@@ -3212,18 +3254,18 @@ function openVariations() {
     if (!plan.length) return;
     const copy = plan.slice();
     closeModal();
-    runVariationBatch(copy);
+    runVariationBatch(copy, source, sourceName, fps);
   }, 'btn primary');
   generate.disabled = true;
   openModal('Batch variations', body, null);
+  modalCleanup = () => { resetGallery(); lane.worker?.terminate(); };
   const footer = $('#modal-footer');
   footer.append(button('Cancel', closeModal), generate);
   modalRefresh = update;
   update();
 }
 
-async function runVariationBatch(plan) {
-  const source = activeResult();
+async function runVariationBatch(plan, source, sourceName, fps) {
   if (!source || !plan.length) return;
   const body = document.createElement('div');
   body.innerHTML = `
@@ -3257,10 +3299,9 @@ async function runVariationBatch(plan) {
       showAppNotice(tr('Variations cancelled; no file was downloaded.'), { kind: 'info' });
       return;
     }
-    const sourceName = state.frames[state.index]?.name || 'pixelfoundry';
     entries.push({
       name: 'variations.json',
-      data: JSON.stringify(variationManifest(plan, { source: sourceName, fps: state.fps || 12 }), null, 2) + '\n',
+      data: JSON.stringify(variationManifest(plan, { source: sourceName, fps }), null, 2) + '\n',
     });
     const bytes = buildZip(entries);
     const base = safeExportName(sourceName.replace(/\.[^.]+$/, ''));
